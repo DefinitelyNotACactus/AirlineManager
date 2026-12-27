@@ -53,7 +53,7 @@ jobs:
           printf 'short_sha=%s\n' "$short_sha" >> "$GITHUB_OUTPUT"
 
       - name: Checkout target commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.target.outputs.sha }}
 
