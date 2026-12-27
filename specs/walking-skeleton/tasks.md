@@ -30,11 +30,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T4: Schema-Validated Persistence & Migrations
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/persistence/schema.ts`, `src/persistence/migrations.ts`, `src/persistence/storage.ts`, `src/persistence/index.ts`, `tests/persistence/*`.
 - **Covers:** R4, AC5
 - **Done When:** `pnpm run test` passes `v1` round-trip, absent save (`{ ok: true, state: null }`), corrupt JSON, out-of-range numbers, invalid/past/future schema versions, storage-unavailable/quota failures on `loadSave`/`saveGame`/`clearSave`, and `migrateEnvelope` multi-step (`v1 -> v2 -> v3`) + throwing migration tests without uncaught throws.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added Zod persistence layer under `src/persistence/` (`schema.ts`, `migrations.ts`, `storage.ts`, `index.ts`) exporting `CURRENT_SCHEMA_VERSION`, `saveEnvelopeSchema`, `migrateEnvelope`, `serializeSave`, `deserializeSave`, `loadSave`, `saveGame`, and `clearSave`, returning player-safe discriminated results without throwing. Covered by 35 unit/adversarial tests in `tests/persistence/`.
 
 ## T5: SolidJS "Coming Soon" Landing Page & Error Boundary
 
