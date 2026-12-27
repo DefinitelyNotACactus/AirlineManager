@@ -38,11 +38,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T5: SolidJS "Coming Soon" Landing Page & Error Boundary
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `index.html` (including inline SVG data-URI favicon), `src/index.css`, `src/main.tsx`, `src/ui/App.tsx`, `src/ui/ErrorBoundary.tsx`, `src/ui/buildInfo.ts`, `vitest.config.ts` (Solid/jsdom test environment), `tests/ui/*`.
 - **Covers:** R1 (build injection verified), R5, AC6
 - **Done When:** `pnpm run build` succeeds under `/AirlineManager/`, rendering exact "Coming Soon" copy and `Build v<version> · <sha>`, and Solid component tests verify both the landing page and `ErrorBoundary` fallback + `Reload` button with zero stack traces or error codes.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Built SolidJS + Tailwind v4 "Coming Soon" landing page (`index.html`, `src/index.css`, `src/main.tsx`, `src/ui/App.tsx`, `src/ui/ErrorBoundary.tsx`, `src/ui/buildInfo.ts`) with inline SVG favicon, exact spec copy, `Build v<version> · <sha>` footer stamp, and calm `AppErrorBoundary`. Configured Vitest 5 `projects` (`unit` on `node`, `ui` on `jsdom`) with 16 UI tests passing and 9.65 kB total gzipped JS+CSS.
 
 ## T6: Bundle Budget Check & Playwright E2E / Smoke Suites
 
