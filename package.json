@@ -16,7 +16,10 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run --coverage",
-    "check:commit": "commitlint"
+    "check:commit": "commitlint",
+    "check:size": "node scripts/check-bundle-size.mjs",
+    "test:e2e": "playwright test --config=playwright.config.ts",
+    "test:smoke": "playwright test --config=playwright.smoke.config.ts"
   },
   "dependencies": {
     "solid-js": "^1.9.21",
@@ -26,6 +29,7 @@
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "@solidjs/testing-library": "^0.8.10",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.20.8",

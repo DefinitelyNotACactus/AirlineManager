@@ -46,11 +46,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T6: Bundle Budget Check & Playwright E2E / Smoke Suites
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `scripts/check-bundle-size.mjs`, `playwright.config.ts`, `playwright.smoke.config.ts`, `e2e/landing.spec.ts`, `e2e/smoke.spec.ts`, `package.json` scripts (`check:size`, `test:e2e`, `test:smoke`).
 - **Covers:** R6, AC1, AC7
 - **Done When:** `pnpm run check:size` enforces `150 KiB` gzipped JS+CSS / `500 KiB` total `dist/` budgets and fails on missing `dist/` or zero JS/CSS assets; `pnpm run test:e2e` runs only `e2e/landing.spec.ts` against `vite preview` under `/AirlineManager/` on desktop (`1280x800`) and mobile (`375x667`) viewports with zero console/page/network errors; and `pnpm run test:smoke` runs only `e2e/smoke.spec.ts` (timeout `>= 120s`, fail-fast env guard, 90s cache-bypassed retry/backoff, per-attempt error reset, zero failed HTTP requests) and passes locally against `vite preview` with matching `SMOKE_URL` and `EXPECTED_SHA`.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `scripts/check-bundle-size.mjs` (`150 KiB` gz JS+CSS / `500 KiB` raw `dist/`), `@playwright/test` `1.66.1`, `playwright.config.ts` (`e2e/landing.spec.ts` on `vite preview`), and `playwright.smoke.config.ts` (`e2e/smoke.spec.ts`, 120s timeout, fail-fast env guard, 90s cache-bypassed retry with error reset). Wired `check:size`, `test:e2e`, and `test:smoke` in `package.json`.
 
 ## T7: GitHub Actions CI, Pages Deploy & README Update
 
