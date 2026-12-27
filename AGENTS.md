@@ -6,9 +6,10 @@ AirlineManager is a standalone, single-player, turn-based airline simulation web
 
 ## Architecture Boundaries
 
-- `src/engine/` is 100% pure TypeScript. It must never import from `src/ui/`, `src/persistence/`, or browser/DOM APIs.
+- `src/engine/` is 100% pure TypeScript. It must never import from `src/ui/`, `src/persistence/`, `src/renderer/`, or browser/DOM APIs.
 - Simulation logic must be deterministic: use an explicit seeded PRNG and pure state transitions. Never use `Math.random()` or wall-clock time inside `src/engine/`.
-- `src/persistence/` owns browser storage, JSON export/import, schema validation, and forward save migrations.
+- `src/renderer/` owns imperative 3D rendering only. It must never import from `src/ui/` or `src/persistence/`.
+- `src/persistence/` owns browser storage, JSON export/import, schema validation, and forward save migrations. It must never import from `src/ui/` or `src/renderer/`.
 - `src/ui/` owns presentation and user interaction only. Keep domain logic out of UI components.
 
 ## Code Standards

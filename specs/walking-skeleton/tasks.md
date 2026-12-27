@@ -6,11 +6,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T1: Toolchain, Build Config & Boundary Docs
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `.nvmrc`, `package.json`, `pnpm-lock.yaml`, `tsconfig.json`, `tsconfig.app.json`, `tsconfig.node.json`, `vite.config.ts`, `src/globals.d.ts`, `AGENTS.md` (add `src/renderer/` boundary), `.github/dependabot.yml` (enable `npm` ecosystem and remove placeholder comment).
 - **Covers:** R1, R2 (docs/dependabot)
 - **Done When:** `pnpm install --frozen-lockfile` and `pnpm run typecheck` (`tsc -b --noEmit` covering app and node configs) exit `0` on Node 22, `vite.config.ts` unconditionally sets `base: '/AirlineManager/'` and defines `__APP_VERSION__` and 7-char lowercase hex `__GIT_SHA__` (`BUILD_GIT_SHA` -> `git rev-parse --short=7 HEAD` -> `GITHUB_SHA` -> `"dev"`), and `src/globals.d.ts` contains zero comments.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Pinned Node 22, pnpm `10.34.10`, SolidJS `1.9.21`, Zod `4.6.7`, Vite `8.4.6`, Tailwind CSS `4.3.5`, and TS `5.9.3` (`tsconfig.app.json` for `src/` + `tests/`, `tsconfig.node.json` for root `*.ts` + `e2e/`). `vite.config.ts` sets `base: '/AirlineManager/'` and defines `__APP_VERSION__`/`__GIT_SHA__` with types in `src/globals.d.ts`. Updated `AGENTS.md` and `.github/dependabot.yml`.
 
 ## T2: ESLint, Prettier & Commit Policy Gates
 
