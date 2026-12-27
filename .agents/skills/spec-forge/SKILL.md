@@ -22,15 +22,17 @@ Produce lean, unambiguous feature artifacts under `specs/<feature-slug>/` and va
    - Strip filler, repetition, and speculative future-proofing.
 
 3. **Run Blind Adversarial Review (Max 3 Rounds)**
-   - For each round (1 to 3), invoke a fresh reviewer subagent with **zero conversation history** (prefer a different model family when available).
-   - Provide the reviewer only: `AGENTS.md`, `specs/<feature-slug>/*`, and directly relevant existing repo files.
-   - Instruct the reviewer to audit for:
+   - **Round 1 (Full Blind Audit):** Invoke a fresh reviewer subagent with **zero conversation history** (prefer a different model family when available). Provide only `AGENTS.md`, `specs/<feature-slug>/*`, and directly relevant existing repo files. Audit the full specification for:
      - Ambiguous or untestable requirements
      - Missing edge cases, failure modes, or save-compatibility risks
      - Oversized or overly broad tasks that should be split
      - Architecture boundary violations
      - **Bloat, fluff, or over-engineering**
-   - Require the reviewer to classify every finding strictly as:
+   - **Rounds 2–3 (Scoped Re-Review of Changes Only):** Invoke a fresh reviewer subagent with zero authoring history, providing the previous round's findings list, the exact diff of edits made to resolve them, and the current artifacts for surrounding context only. Strictly scope the review:
+     - Verify whether every previous `BLOCKER` was cleanly resolved.
+     - Flag new `BLOCKER`s **only** if introduced by the changed sections (or a direct contradiction caused by those changes).
+     - **Do not** raise new blockers on unchanged sections that already passed Round 1.
+   - Require the reviewer in every round to classify each finding strictly as:
      - `BLOCKER`: Must be fixed before convergence (ambiguity, gap, contradiction, oversized task, boundary violation, significant bloat).
      - `NIT`: Optional suggestion; does not block convergence.
 

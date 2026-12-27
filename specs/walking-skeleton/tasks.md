@@ -1,0 +1,61 @@
+# Tasks: Walking Skeleton & Release Pipeline
+
+Prerequisites: Local Node 22 LTS and `pnpm` installed before running Task Loop.
+
+Status values: `pending` | `in_progress` | `split` | `done`
+
+## T1: Toolchain, Build Config & Boundary Docs
+
+- **Status:** `pending`
+- **Scope:** `.nvmrc`, `package.json`, `pnpm-lock.yaml`, `tsconfig.json`, `tsconfig.app.json`, `tsconfig.node.json`, `vite.config.ts`, `src/globals.d.ts`, `AGENTS.md` (add `src/renderer/` boundary), `.github/dependabot.yml` (enable `npm` ecosystem and remove placeholder comment).
+- **Covers:** R1, R2 (docs/dependabot)
+- **Done When:** `pnpm install --frozen-lockfile` and `pnpm run typecheck` (`tsc -b --noEmit` covering app and node configs) exit `0` on Node 22, `vite.config.ts` unconditionally sets `base: '/AirlineManager/'` and defines `__APP_VERSION__` and 7-char lowercase hex `__GIT_SHA__` (`BUILD_GIT_SHA` -> `git rev-parse --short=7 HEAD` -> `GITHUB_SHA` -> `"dev"`), and `src/globals.d.ts` contains zero comments.
+- **Handoff Notes:** _None yet._
+
+## T2: ESLint, Prettier & Commit Policy Gates
+
+- **Status:** `pending`
+- **Scope:** `eslint.config.mjs`, `.prettierrc.json`, `.prettierignore`, `commitlint.config.mjs`, `package.json` scripts (`lint`, `format`, `format:check`, `check:commit`).
+- **Covers:** R2, AC2, AC3
+- **Done When:** `pnpm run lint` and `pnpm run format:check` exit `0`, and CLI negative verification confirms ESLint rejects comments in any repo JS/TS file, forbidden imports/globals (`src/ui/`, `node:*`, `Date`, `crypto`, `globalThis`, `self`, `process`, `setTimeout`, `Math.random()`) in `src/engine/`, `src/ui/` in `src/persistence/`, and `src/ui/` or `src/persistence/` in `src/renderer/`, while `pnpm run check:commit` rejects >128-char headers or unapproved types and accepts valid messages with uppercase nouns.
+- **Handoff Notes:** _None yet._
+
+## T3: Pure Engine Skeleton & Vitest Setup
+
+- **Status:** `pending`
+- **Scope:** `vitest.config.ts`, `src/engine/rng.ts`, `src/engine/state.ts`, `src/engine/turn.ts`, `src/engine/index.ts`, `tests/engine/*`.
+- **Covers:** R3, AC4
+- **Done When:** `pnpm run test` passes unit and 500-turn deterministic soak tests for `normalizeSeed` (including non-finite inputs), `nextRandom`, `createInitialState`, and `advanceTurn` asserting unsigned 32-bit `rngState` (`0..4294967295`) on every turn, >= 90% line and branch coverage on `src/engine/`, and zero lint/type errors.
+- **Handoff Notes:** _None yet._
+
+## T4: Schema-Validated Persistence & Migrations
+
+- **Status:** `pending`
+- **Scope:** `src/persistence/schema.ts`, `src/persistence/migrations.ts`, `src/persistence/storage.ts`, `src/persistence/index.ts`, `tests/persistence/*`.
+- **Covers:** R4, AC5
+- **Done When:** `pnpm run test` passes `v1` round-trip, absent save (`{ ok: true, state: null }`), corrupt JSON, out-of-range numbers, invalid/past/future schema versions, storage-unavailable/quota failures on `loadSave`/`saveGame`/`clearSave`, and `migrateEnvelope` multi-step (`v1 -> v2 -> v3`) + throwing migration tests without uncaught throws.
+- **Handoff Notes:** _None yet._
+
+## T5: SolidJS "Coming Soon" Landing Page & Error Boundary
+
+- **Status:** `pending`
+- **Scope:** `index.html` (including inline SVG data-URI favicon), `src/index.css`, `src/main.tsx`, `src/ui/App.tsx`, `src/ui/ErrorBoundary.tsx`, `src/ui/buildInfo.ts`, `vitest.config.ts` (Solid/jsdom test environment), `tests/ui/*`.
+- **Covers:** R1 (build injection verified), R5, AC6
+- **Done When:** `pnpm run build` succeeds under `/AirlineManager/`, rendering exact "Coming Soon" copy and `Build v<version> · <sha>`, and Solid component tests verify both the landing page and `ErrorBoundary` fallback + `Reload` button with zero stack traces or error codes.
+- **Handoff Notes:** _None yet._
+
+## T6: Bundle Budget Check & Playwright E2E / Smoke Suites
+
+- **Status:** `pending`
+- **Scope:** `scripts/check-bundle-size.mjs`, `playwright.config.ts`, `playwright.smoke.config.ts`, `e2e/landing.spec.ts`, `e2e/smoke.spec.ts`, `package.json` scripts (`check:size`, `test:e2e`, `test:smoke`).
+- **Covers:** R6, AC1, AC7
+- **Done When:** `pnpm run check:size` enforces `150 KiB` gzipped JS+CSS / `500 KiB` total `dist/` budgets and fails on missing `dist/` or zero JS/CSS assets; `pnpm run test:e2e` runs only `e2e/landing.spec.ts` against `vite preview` under `/AirlineManager/` on desktop (`1280x800`) and mobile (`375x667`) viewports with zero console/page/network errors; and `pnpm run test:smoke` runs only `e2e/smoke.spec.ts` (timeout `>= 120s`, fail-fast env guard, 90s cache-bypassed retry/backoff, per-attempt error reset, zero failed HTTP requests) and passes locally against `vite preview` with matching `SMOKE_URL` and `EXPECTED_SHA`.
+- **Handoff Notes:** _None yet._
+
+## T7: GitHub Actions CI, Pages Deploy & README Update
+
+- **Status:** `pending`
+- **Scope:** `.github/workflows/ci.yml`, `.github/workflows/deploy.yml`, `README.md`.
+- **Covers:** R7, AC8 (live verification runs on PR & post-merge)
+- **Done When:** `ci.yml` (`name: CI`, least-privilege `permissions: { contents: read }`, PR-only `concurrency`) runs all gates + `pull_request` (`opened`, `synchronize`, `reopened`, `edited`) PR title check via `env: PR_TITLE` + E2E with failure artifact upload; `deploy.yml` triggers via `workflow_run` on green `CI` push to `main` (plus `workflow_dispatch`), checks out `TARGET_SHA` passing `BUILD_GIT_SHA: TARGET_SHA`, deploys with required Pages permissions/environment/concurrency, and runs `test:smoke` against `page_url`; `README.md` documents local dev and quality gate commands; YAML syntax and all local gates pass pre-merge.
+- **Handoff Notes:** _None yet._
