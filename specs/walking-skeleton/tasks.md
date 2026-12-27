@@ -22,11 +22,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T3: Pure Engine Skeleton & Vitest Setup
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `vitest.config.ts`, `src/engine/rng.ts`, `src/engine/state.ts`, `src/engine/turn.ts`, `src/engine/index.ts`, `tests/engine/*`.
 - **Covers:** R3, AC4
 - **Done When:** `pnpm run test` passes unit and 500-turn deterministic soak tests for `normalizeSeed` (including non-finite inputs), `nextRandom`, `createInitialState`, and `advanceTurn` asserting unsigned 32-bit `rngState` (`0..4294967295`) on every turn, >= 90% line and branch coverage on `src/engine/`, and zero lint/type errors.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added Vitest 5.1.2 + `@vitest/coverage-v8` (`vitest.config.ts`) enforcing >= 90% lines/branches on `src/engine/**`. Implemented `src/engine/` (`normalizeSeed`, `nextRandom`, `RandomResult`, `SimulationState`, `createInitialState`, `advanceTurn` via `src/engine/index.ts`) with 21 unit/soak/adversarial tests in `tests/engine/` at 100% coverage.
 
 ## T4: Schema-Validated Persistence & Migrations
 
