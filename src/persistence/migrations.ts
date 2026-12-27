@@ -1,5 +1,5 @@
-import { CURRENT_SCHEMA_VERSION } from './schema';
-import type { PersistenceResult } from './schema';
+import { CURRENT_SCHEMA_VERSION } from '@/persistence/schema';
+import type { PersistenceResult } from '@/persistence/schema';
 
 export type MigrationStep = (envelope: Record<string, unknown>) => unknown;
 

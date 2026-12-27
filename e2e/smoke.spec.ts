@@ -1,9 +1,8 @@
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 const EXPECTED_SHA_PATTERN = /^[0-9a-f]{7}$/;
 const MAX_POLL_DURATION_MS = 90_000;
-const INITIAL_BACKOFF_MS = 2_000;
-const MAX_BACKOFF_MS = 5_000;
+const POLL_INTERVALS_MS = [1_000, 2_000, 5_000];
 const NAVIGATION_TIMEOUT_MS = 15_000;
 const VISIBILITY_TIMEOUT_MS = 3_000;
 
@@ -39,21 +38,12 @@ function readSmokeConfig(): SmokeConfig {
   return { smokeUrl: parsedUrl, expectedSha };
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
 test('verifies live deployment responds cleanly with expected build SHA', async ({ browser }) => {
   const { smokeUrl, expectedSha } = readSmokeConfig();
   const expectedStampPattern = new RegExp(`^Build v\\d+\\.\\d+\\.\\d+ · ${expectedSha}$`);
-  const deadline = Date.now() + MAX_POLL_DURATION_MS;
-  let backoffMs = INITIAL_BACKOFF_MS;
   let attempt = 0;
-  let lastFailureReason = 'No smoke attempt completed.';
 
-  while (Date.now() < deadline) {
+  await expect(async () => {
     attempt += 1;
     const context = await browser.newContext({
       extraHTTPHeaders: {
@@ -88,65 +78,34 @@ test('verifies live deployment responds cleanly with expected build SHA', async 
       const targetUrl = new URL(smokeUrl.toString());
       targetUrl.searchParams.set('smoke_cb', `${Date.now()}-${attempt}`);
 
-      const remainingMs = Math.max(1_000, deadline - Date.now());
       const response = await page.goto(targetUrl.toString(), {
         waitUntil: 'networkidle',
-        timeout: Math.min(NAVIGATION_TIMEOUT_MS, remainingMs),
+        timeout: NAVIGATION_TIMEOUT_MS,
       });
 
-      const status = response?.status();
-      if (status !== 200) {
-        lastFailureReason = `Expected HTTP 200, received ${String(status)}.`;
-      } else if (errorResponses.length > 0) {
-        lastFailureReason = `Observed HTTP error responses: ${errorResponses.join('; ')}`;
-      } else if (failedRequests.length > 0) {
-        lastFailureReason = `Observed failed requests: ${failedRequests.join('; ')}`;
-      } else if (consoleErrors.length > 0) {
-        lastFailureReason = `Observed console errors: ${consoleErrors.join('; ')}`;
-      } else if (pageErrors.length > 0) {
-        lastFailureReason = `Observed page errors: ${pageErrors.join('; ')}`;
-      } else {
-        const heading = page.getByRole('heading', {
-          level: 1,
-          name: 'AirlineManager',
-          exact: true,
-        });
-        await heading.waitFor({ state: 'visible', timeout: VISIBILITY_TIMEOUT_MS });
+      expect(response?.status(), 'Expected HTTP 200 response').toBe(200);
 
-        const footer = page.locator('footer');
-        await footer.waitFor({ state: 'visible', timeout: VISIBILITY_TIMEOUT_MS });
-        const footerText = (await footer.innerText()).trim();
+      const heading = page.getByRole('heading', {
+        level: 1,
+        name: 'AirlineManager',
+        exact: true,
+      });
+      await expect(heading).toBeVisible({ timeout: VISIBILITY_TIMEOUT_MS });
 
-        if (errorResponses.length > 0) {
-          lastFailureReason = `Observed HTTP error responses: ${errorResponses.join('; ')}`;
-        } else if (failedRequests.length > 0) {
-          lastFailureReason = `Observed failed requests: ${failedRequests.join('; ')}`;
-        } else if (consoleErrors.length > 0) {
-          lastFailureReason = `Observed console errors: ${consoleErrors.join('; ')}`;
-        } else if (pageErrors.length > 0) {
-          lastFailureReason = `Observed page errors: ${pageErrors.join('; ')}`;
-        } else if (expectedStampPattern.test(footerText)) {
-          return;
-        } else {
-          lastFailureReason = `Expected footer stamp for ${expectedSha}, received: "${footerText}".`;
-        }
-      }
-    } catch (error: unknown) {
-      lastFailureReason = error instanceof Error ? error.message : String(error);
+      const footer = page.locator('footer');
+      await expect(footer).toBeVisible({ timeout: VISIBILITY_TIMEOUT_MS });
+      const footerText = (await footer.innerText()).trim();
+
+      expect(errorResponses, 'Observed HTTP error responses').toEqual([]);
+      expect(failedRequests, 'Observed failed requests').toEqual([]);
+      expect(consoleErrors, 'Observed console errors').toEqual([]);
+      expect(pageErrors, 'Observed page errors').toEqual([]);
+      expect(footerText, `Expected footer stamp for ${expectedSha}`).toMatch(expectedStampPattern);
     } finally {
       await context.close();
     }
-
-    const remainingAfterAttempt = deadline - Date.now();
-    if (remainingAfterAttempt <= 0) {
-      break;
-    }
-
-    await sleep(Math.min(backoffMs, remainingAfterAttempt));
-    backoffMs = Math.min(MAX_BACKOFF_MS, backoffMs + 1_000);
-  }
-
-  throw new Error(
-    `Smoke check failed after ${attempt} attempt(s) for ${smokeUrl.toString()} (expected SHA ${expectedSha}): ${lastFailureReason}`,
-  );
+  }).toPass({
+    timeout: MAX_POLL_DURATION_MS,
+    intervals: POLL_INTERVALS_MS,
+  });
 });

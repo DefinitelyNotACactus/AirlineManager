@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  CURRENT_SCHEMA_VERSION,
-  migrateEnvelope,
-  productionMigrations,
-} from '../../src/persistence';
-import type { MigrationRegistry } from '../../src/persistence';
+import { CURRENT_SCHEMA_VERSION, migrateEnvelope, productionMigrations } from '@/persistence';
+import type { MigrationRegistry } from '@/persistence';
 
 describe('migrateEnvelope', () => {
   it('returns the envelope unchanged when already at the target version', () => {

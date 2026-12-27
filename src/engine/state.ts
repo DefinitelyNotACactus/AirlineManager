@@ -1,4 +1,4 @@
-import { normalizeSeed } from './rng';
+import { normalizeSeed } from '@/engine/rng';
 
 export interface SimulationState {
   readonly seed: number;

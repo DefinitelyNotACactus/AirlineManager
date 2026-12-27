@@ -48,6 +48,22 @@ function createLayerImportPattern(layer, message) {
   };
 }
 
+const RELATIVE_IMPORT_PATTERN = {
+  regex: '^\\.\\.?\\/',
+  message: 'Use @/ module path aliases instead of relative imports.',
+};
+
+const TEST_RESTRICTED_GLOBALS = [
+  {
+    name: 'setTimeout',
+    message: 'Do not use sleep or setTimeout waits in tests; assert behavior with timeouts.',
+  },
+  {
+    name: 'setInterval',
+    message: 'Do not use setInterval waits in tests; assert behavior with timeouts.',
+  },
+];
+
 const ENGINE_RESTRICTED_GLOBALS = [
   { name: 'window', message: 'src/engine/ must not reference browser globals.' },
   { name: 'document', message: 'src/engine/ must not reference browser globals.' },
@@ -120,6 +136,34 @@ export default defineConfig([
     ...solidTypescript,
   },
   {
+    files: [
+      'src/**/*.{js,mjs,cjs,ts,tsx,mts,cts}',
+      'tests/**/*.{js,mjs,cjs,ts,tsx,mts,cts}',
+      'e2e/**/*.{js,mjs,cjs,ts,tsx,mts,cts}',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [RELATIVE_IMPORT_PATTERN],
+        },
+      ],
+    },
+  },
+  {
+    files: ['tests/**/*.{js,mjs,cjs,ts,tsx,mts,cts}', 'e2e/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
+    rules: {
+      'no-restricted-globals': ['error', ...TEST_RESTRICTED_GLOBALS],
+      'no-restricted-properties': [
+        'error',
+        {
+          property: 'waitForTimeout',
+          message: 'Do not use waitForTimeout sleeps in tests; assert behavior with timeouts.',
+        },
+      ],
+    },
+  },
+  {
     files: ['src/engine/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
     languageOptions: {
       globals: {},
@@ -129,6 +173,7 @@ export default defineConfig([
         'error',
         {
           patterns: [
+            RELATIVE_IMPORT_PATTERN,
             createLayerImportPattern('ui', 'src/engine/ must not import from src/ui/.'),
             createLayerImportPattern(
               'persistence',
@@ -160,6 +205,7 @@ export default defineConfig([
         'error',
         {
           patterns: [
+            RELATIVE_IMPORT_PATTERN,
             createLayerImportPattern('ui', 'src/renderer/ must not import from src/ui/.'),
             createLayerImportPattern(
               'persistence',
@@ -177,6 +223,7 @@ export default defineConfig([
         'error',
         {
           patterns: [
+            RELATIVE_IMPORT_PATTERN,
             createLayerImportPattern('ui', 'src/persistence/ must not import from src/ui/.'),
             createLayerImportPattern(
               'renderer',

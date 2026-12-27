@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextRandom, normalizeSeed } from '../../src/engine';
+import { nextRandom, normalizeSeed } from '@/engine';
 
 const MAX_UINT32 = 4294967295;
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { SimulationState } from '../engine';
+import type { SimulationState } from '@/engine';
 
 export const CURRENT_SCHEMA_VERSION = 1;
 export const MAX_UINT32 = 4294967295;

@@ -1,7 +1,16 @@
-import type { SimulationState } from '../engine';
-import { migrateEnvelope, productionMigrations } from './migrations';
-import { CURRENT_SCHEMA_VERSION, saveEnvelopeSchema, simulationStateSchema } from './schema';
-import type { DeserializeResult, LoadResult, SaveEnvelope, StorageActionResult } from './schema';
+import type { SimulationState } from '@/engine';
+import { migrateEnvelope, productionMigrations } from '@/persistence/migrations';
+import {
+  CURRENT_SCHEMA_VERSION,
+  saveEnvelopeSchema,
+  simulationStateSchema,
+} from '@/persistence/schema';
+import type {
+  DeserializeResult,
+  LoadResult,
+  SaveEnvelope,
+  StorageActionResult,
+} from '@/persistence/schema';
 
 export const SAVE_STORAGE_KEY = 'airline-manager.save';
 

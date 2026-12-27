@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import type { JSX } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AppErrorBoundary } from '../../src/ui/ErrorBoundary';
+import { AppErrorBoundary } from '@/ui/ErrorBoundary';
 
 afterEach(cleanup);
 

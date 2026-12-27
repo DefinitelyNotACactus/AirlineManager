@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { advanceTurn, createInitialState } from '../../src/engine';
-import type { SimulationState } from '../../src/engine';
+import { advanceTurn, createInitialState } from '@/engine';
+import type { SimulationState } from '@/engine';
 import {
   CURRENT_SCHEMA_VERSION,
   MAX_UINT32,
@@ -11,8 +11,8 @@ import {
   migrateEnvelope,
   saveGame,
   serializeSave,
-} from '../../src/persistence';
-import type { MigrationRegistry, StorageLike } from '../../src/persistence';
+} from '@/persistence';
+import type { MigrationRegistry, StorageLike } from '@/persistence';
 
 const FORBIDDEN_MESSAGE_PATTERNS: ReadonlyArray<RegExp> = [
   /zod/i,
