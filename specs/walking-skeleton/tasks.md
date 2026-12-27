@@ -14,11 +14,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T2: ESLint, Prettier & Commit Policy Gates
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `eslint.config.mjs`, `.prettierrc.json`, `.prettierignore`, `commitlint.config.mjs`, `package.json` scripts (`lint`, `format`, `format:check`, `check:commit`).
 - **Covers:** R2, AC2, AC3
 - **Done When:** `pnpm run lint` and `pnpm run format:check` exit `0`, and CLI negative verification confirms ESLint rejects comments in any repo JS/TS file, forbidden imports/globals (`src/ui/`, `node:*`, `Date`, `crypto`, `globalThis`, `self`, `process`, `setTimeout`, `Math.random()`) in `src/engine/`, `src/ui/` in `src/persistence/`, and `src/ui/` or `src/persistence/` in `src/renderer/`, while `pnpm run check:commit` rejects >128-char headers or unapproved types and accepts valid messages with uppercase nouns.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added ESLint 10 flat config (`eslint.config.mjs`) with `noInlineConfig: true`, `local/no-comments`, strict TS + SolidJS rules, and `engine`/`persistence`/`renderer` boundaries; Prettier (`.prettierrc.json`, `.prettierignore`); and `commitlint.config.mjs` (5 types, 128-char header max, `subject-case: 0`) wired to `lint`, `format`, `format:check`, and `check:commit`.
 
 ## T3: Pure Engine Skeleton & Vitest Setup
 

@@ -14,7 +14,7 @@ AirlineManager is a standalone, single-player, turn-based airline simulation web
 
 ## Code Standards
 
-- **No comments in source code.** Source code is the sole source of truth for *what* the software does. Communicate intent through clear names, small focused functions, and strict types. `specs/` is the source of truth for *why* decisions were made.
+- **No comments in source code.** Source code is the sole source of truth for _what_ the software does. Communicate intent through clear names, small focused functions, and strict types. `specs/` is the source of truth for _why_ decisions were made.
 - Do not add lint-suppression comments (such as `eslint-disable` or `@ts-ignore`); fix the underlying issue.
 - Use strict TypeScript: no `any`, no unsafe type assertions, and handle indexed lookups safely.
 - Keep scope narrow. Never bundle unrelated refactors into a feature task.

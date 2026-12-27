@@ -1,0 +1,191 @@
+import js from '@eslint/js';
+import { defineConfig, globalIgnores } from 'eslint/config';
+import eslintConfigPrettier from 'eslint-config-prettier';
+import solidTypescript from 'eslint-plugin-solid/configs/typescript';
+import globals from 'globals';
+import tseslint from 'typescript-eslint';
+
+const ALL_CODE_FILES = ['**/*.{js,mjs,cjs,ts,tsx,mts,cts}'];
+const TS_FILES = ['**/*.{ts,tsx,mts,cts}'];
+
+const noCommentsPlugin = {
+  meta: {
+    name: 'airline-manager-local',
+  },
+  rules: {
+    'no-comments': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description: 'Disallow all comments in source files.',
+        },
+        schema: [],
+        messages: {
+          forbidden: 'Comments are forbidden in source files.',
+        },
+      },
+      create(context) {
+        return {
+          Program() {
+            const comments = context.sourceCode.getAllComments();
+            for (const comment of comments) {
+              context.report({
+                loc: comment.loc,
+                messageId: 'forbidden',
+              });
+            }
+          },
+        };
+      },
+    },
+  },
+};
+
+function createLayerImportPattern(layer, message) {
+  return {
+    regex: `^(?:(?:\\.\\.?\\/)+|\\/?src\\/|@\\/)(?:src\\/)?${layer}(?:\\/|$)`,
+    message,
+  };
+}
+
+const ENGINE_RESTRICTED_GLOBALS = [
+  { name: 'window', message: 'src/engine/ must not reference browser globals.' },
+  { name: 'document', message: 'src/engine/ must not reference browser globals.' },
+  { name: 'navigator', message: 'src/engine/ must not reference browser globals.' },
+  { name: 'self', message: 'src/engine/ must not reference global scope aliases.' },
+  { name: 'process', message: 'src/engine/ must not reference Node.js globals.' },
+  { name: 'globalThis', message: 'src/engine/ must not reference globalThis.' },
+  { name: 'localStorage', message: 'src/engine/ must not access browser storage.' },
+  { name: 'sessionStorage', message: 'src/engine/ must not access browser storage.' },
+  { name: 'indexedDB', message: 'src/engine/ must not access browser storage.' },
+  { name: 'fetch', message: 'src/engine/ must not perform network I/O.' },
+  { name: 'performance', message: 'src/engine/ must not reference wall-clock timers.' },
+  { name: 'Date', message: 'src/engine/ must not reference wall-clock time.' },
+  { name: 'crypto', message: 'src/engine/ must not reference non-deterministic crypto.' },
+  { name: 'setTimeout', message: 'src/engine/ must not use timers.' },
+  { name: 'setInterval', message: 'src/engine/ must not use timers.' },
+  { name: 'requestAnimationFrame', message: 'src/engine/ must not use browser timers.' },
+];
+
+export default defineConfig([
+  globalIgnores([
+    'dist/**',
+    'coverage/**',
+    'node_modules/**',
+    'playwright-report/**',
+    'test-results/**',
+    'blob-report/**',
+  ]),
+  {
+    files: ALL_CODE_FILES,
+    linterOptions: {
+      noInlineConfig: true,
+    },
+    plugins: {
+      local: noCommentsPlugin,
+    },
+    extends: [js.configs.recommended],
+    rules: {
+      'local/no-comments': 'error',
+    },
+  },
+  {
+    files: TS_FILES,
+    extends: [...tseslint.configs.strict],
+  },
+  {
+    files: [
+      '*.{js,mjs,cjs,ts,mts,cts}',
+      'scripts/**/*.{js,mjs,cjs,ts,mts,cts}',
+      'e2e/**/*.{js,mjs,cjs,ts,mts,cts}',
+    ],
+    languageOptions: {
+      globals: globals.node,
+    },
+  },
+  {
+    files: [
+      'src/ui/**/*.{ts,tsx}',
+      'src/persistence/**/*.{ts,tsx}',
+      'src/renderer/**/*.{ts,tsx}',
+      'src/main.tsx',
+      'tests/**/*.{ts,tsx}',
+    ],
+    languageOptions: {
+      globals: globals.browser,
+    },
+  },
+  {
+    files: ['**/*.tsx', 'src/ui/**/*.{ts,tsx}', 'tests/ui/**/*.{ts,tsx}'],
+    ...solidTypescript,
+  },
+  {
+    files: ['src/engine/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
+    languageOptions: {
+      globals: {},
+    },
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            createLayerImportPattern('ui', 'src/engine/ must not import from src/ui/.'),
+            createLayerImportPattern(
+              'persistence',
+              'src/engine/ must not import from src/persistence/.',
+            ),
+            createLayerImportPattern('renderer', 'src/engine/ must not import from src/renderer/.'),
+            {
+              regex: '^node:',
+              message: 'src/engine/ must not import Node.js built-in modules.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': ['error', ...ENGINE_RESTRICTED_GLOBALS],
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'Math',
+          property: 'random',
+          message: 'src/engine/ must not use Math.random(); use the seeded PRNG.',
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/renderer/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            createLayerImportPattern('ui', 'src/renderer/ must not import from src/ui/.'),
+            createLayerImportPattern(
+              'persistence',
+              'src/renderer/ must not import from src/persistence/.',
+            ),
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/persistence/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            createLayerImportPattern('ui', 'src/persistence/ must not import from src/ui/.'),
+            createLayerImportPattern(
+              'renderer',
+              'src/persistence/ must not import from src/renderer/.',
+            ),
+          ],
+        },
+      ],
+    },
+  },
+  eslintConfigPrettier,
+]);
