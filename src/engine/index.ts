@@ -1,5 +1,5 @@
-export { nextRandom, normalizeSeed } from './rng';
-export type { RandomResult } from './rng';
-export { createInitialState } from './state';
-export type { SimulationState } from './state';
-export { advanceTurn } from './turn';
+export { nextRandom, normalizeSeed } from '@/engine/rng';
+export type { RandomResult } from '@/engine/rng';
+export { createInitialState } from '@/engine/state';
+export type { SimulationState } from '@/engine/state';
+export { advanceTurn } from '@/engine/turn';

@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@solidjs/testing-library';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/ui/App';
-import { getBuildStamp } from '../../src/ui/buildInfo';
+import { App } from '@/ui/App';
+import { getBuildStamp } from '@/ui/buildInfo';
 
 afterEach(cleanup);
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { advanceTurn, createInitialState, nextRandom } from '../../src/engine';
-import type { SimulationState } from '../../src/engine';
+import { advanceTurn, createInitialState, nextRandom } from '@/engine';
+import type { SimulationState } from '@/engine';
 
 const MAX_UINT32 = 4294967295;
 const SOAK_TURNS = 500;

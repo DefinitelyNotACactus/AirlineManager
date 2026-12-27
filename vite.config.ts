@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';
@@ -62,6 +63,11 @@ function readAppVersion(): string {
 
 export default defineConfig({
   base: '/AirlineManager/',
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+    },
+  },
   plugins: [solid(), tailwindcss()],
   define: {
     __APP_VERSION__: JSON.stringify(readAppVersion()),

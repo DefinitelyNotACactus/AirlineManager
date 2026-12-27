@@ -21,6 +21,7 @@ Execute converged tasks from `specs/<feature-slug>/tasks.md` sequentially on bra
 Repeat for each `pending` task in `specs/<feature-slug>/tasks.md`:
 
 1. **Spawn Fresh Implementer Agent (Narrow Scope)**
+   - Default Implementer model: `Gemini Helium (High)` for fast, focused execution on narrow slices (escalate to a heavier model only if a task hits a complex blocker).
    - Give the Implementer a fresh context with: `AGENTS.md`, `specs/<feature-slug>/spec.md`, `specs/<feature-slug>/tasks.md` (including prior handoff notes), and only the single target task.
    - **Dynamic Scope Guard:** Instruct the Implementer to assess scope before (and during) coding. If the task is too broad or touches too many concerns:
      - Stop implementation immediately without forcing a large diff.
@@ -30,6 +31,7 @@ Repeat for each `pending` task in `specs/<feature-slug>/tasks.md`:
    - Run all deterministic gates locally (`lint`, `format:check`, `typecheck`, existing tests, `build`) and fix all errors before handoff.
 
 2. **Spawn Fresh Test & Review Agent (Independent Verifier)**
+   - Run the Verifier on a stronger reasoning model (preferring a cross-family model such as Claude or GPT when available, otherwise the coordinator's default reasoning model) for asymmetric review independence.
    - Give the Verifier a fresh context (no Implementer conversation history) with: `AGENTS.md`, `specs/<feature-slug>/spec.md`, the target task's acceptance criteria, and the current git diff.
    - Verifier responsibilities:
      - Write spec-compliance and adversarial tests (edge cases, invariants, boundary conditions, save migrations if relevant) with **zero comments in source code**.

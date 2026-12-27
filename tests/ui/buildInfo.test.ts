@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatBuildStamp, getBuildStamp } from '../../src/ui/buildInfo';
+import { formatBuildStamp, getBuildStamp } from '@/ui/buildInfo';
 
 describe('buildInfo', () => {
   it('formats version and commit sha into the expected build stamp', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { advanceTurn, createInitialState, nextRandom, normalizeSeed } from '../../src/engine';
-import type { SimulationState } from '../../src/engine';
+import { advanceTurn, createInitialState, nextRandom, normalizeSeed } from '@/engine';
+import type { SimulationState } from '@/engine';
 
 const MAX_UINT32 = 0xffffffff;
 const UINT32_OVERFLOW = 2 ** 32;

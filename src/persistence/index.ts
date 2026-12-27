@@ -3,16 +3,16 @@ export {
   MAX_UINT32,
   saveEnvelopeSchema,
   simulationStateSchema,
-} from './schema';
+} from '@/persistence/schema';
 export type {
   DeserializeResult,
   LoadResult,
   PersistenceResult,
   SaveEnvelope,
   StorageActionResult,
-} from './schema';
-export { migrateEnvelope, productionMigrations } from './migrations';
-export type { MigrationRegistry, MigrationStep } from './migrations';
+} from '@/persistence/schema';
+export { migrateEnvelope, productionMigrations } from '@/persistence/migrations';
+export type { MigrationRegistry, MigrationStep } from '@/persistence/migrations';
 export {
   SAVE_STORAGE_KEY,
   clearSave,
@@ -20,5 +20,5 @@ export {
   loadSave,
   saveGame,
   serializeSave,
-} from './storage';
-export type { StorageLike } from './storage';
+} from '@/persistence/storage';
+export type { StorageLike } from '@/persistence/storage';

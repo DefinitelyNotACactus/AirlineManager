@@ -1,5 +1,5 @@
 import type { JSX } from 'solid-js';
-import { getBuildStamp } from './buildInfo';
+import { getBuildStamp } from '@/ui/buildInfo';
 
 export interface AppProps {
   buildStamp?: string;
