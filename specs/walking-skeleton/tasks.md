@@ -54,8 +54,8 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T7: GitHub Actions CI, Pages Deploy & README Update
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `.github/workflows/ci.yml`, `.github/workflows/deploy.yml`, `README.md`.
 - **Covers:** R7, AC8 (live verification runs on PR & post-merge)
 - **Done When:** `ci.yml` (`name: CI`, least-privilege `permissions: { contents: read }`, PR-only `concurrency`) runs all gates + `pull_request` (`opened`, `synchronize`, `reopened`, `edited`) PR title check via `env: PR_TITLE` + E2E with failure artifact upload; `deploy.yml` triggers via `workflow_run` on green `CI` push to `main` (plus `workflow_dispatch`), checks out `TARGET_SHA` passing `BUILD_GIT_SHA: TARGET_SHA`, deploys with required Pages permissions/environment/concurrency, and runs `test:smoke` against `page_url`; `README.md` documents local dev and quality gate commands; YAML syntax and all local gates pass pre-merge.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `.github/workflows/ci.yml` (`CI` on PR `opened`/`synchronize`/`reopened`/`edited` + push to `main` with safe `PR_TITLE` commitlint check and failure artifact upload) and `.github/workflows/deploy.yml` (`Deploy` on green `CI` push to `main` or `workflow_dispatch`, passing `BUILD_GIT_SHA`, deploying to `github-pages`, and running live `test:smoke` against `page_url`). Updated `README.md` with setup, commands, and pipeline overview.
