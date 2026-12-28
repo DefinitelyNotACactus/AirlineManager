@@ -54,5 +54,6 @@ export type {
   ValidationResult,
 } from '@/engine/demand/types';
 export { computeDistanceKm } from '@/engine/demand/geo';
+export { discoverPhysicalPaths } from '@/engine/demand/paths';
 export { computeOdPotentialDemand } from '@/engine/demand/potential';
 export { validateDemandInput } from '@/engine/demand/validate';

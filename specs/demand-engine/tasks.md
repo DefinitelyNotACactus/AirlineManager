@@ -20,15 +20,15 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T3: Reachability & Pruned Physical Path Discovery (Phase 2a)
 
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Scope:** `src/engine/demand/paths.ts`, `src/engine/index.ts`, `tests/engine/demand/paths.test.ts`.
 - **Covers:** R4 (Phase 2a), AC3 (physical pathfinding & pure hubs)
 - **Done When:** `discoverPhysicalPaths` builds active airport-to-airport adjacency (supporting pure airside connecting hubs with zero `GroundBridge`s), skips unreachable region pairs, enforces cycle-free paths, era stop limits (direct/1-stop, 2-stop only for ultra-remote/early eras), online/alliance transfer rules, frequency-derived layover minutes, and circuity/elapsed-time caps; unit tests and all quality gates pass.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `discoverPhysicalPaths` (`paths.ts`) supporting pure airside hubs, reachability-first pruning, era stop caps, alliance/online transfers, layover minutes, and circuity/elapsed caps, re-exported via `src/engine/index.ts`. Verified with 25 tests (including 30-world brute-force oracle equivalence) at 99.0% lines / 97.2% branches.
 
 ## T4: Canonical Mixed-Cabin Expansion, Round-Trip Pairing & Capping (Phase 2b)
 
-- **Status:** `pending`
+- **Status:** `in_progress`
 - **Scope:** `src/engine/demand/itineraries.ts`, `src/engine/index.ts`, `tests/engine/demand/itineraries.test.ts`.
 - **Covers:** R4 (Phase 2b), AC3 (mixed-cabin & round-trip pairing)
 - **Done When:** `buildCandidateItineraries` performs segment-independent 4-tier canonical mixed-cabin expansion with exact sum-of-legs fares and `Math.max(1, legFlightDistanceKm)`-weighted quality (co-located airport safe), pairs flight-edge-disjoint same-airline/alliance round-trips per target cabin tier _before_ deduplication (supporting asymmetric all-Economy returns paired with outbound Business/First and blocking same-edge shared-catchment loops), excludes one-way-only carriers from round-trip pools, generates canonical `itineraryKey`s, and enforces deterministic `MAX_CANDIDATES_PER_CARRIER_CABIN` capping; unit tests and all quality gates pass.
