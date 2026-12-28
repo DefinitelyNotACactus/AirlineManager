@@ -38,6 +38,7 @@ export default defineConfig({
         'src/engine/**': {
           lines: 90,
           branches: 90,
+          perFile: true,
         },
       },
     },

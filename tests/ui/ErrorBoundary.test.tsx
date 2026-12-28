@@ -36,7 +36,7 @@ describe('AppErrorBoundary', () => {
         'Something went wrong while loading AirlineManager. Reload the page to try again.',
       );
 
-      const fullText = container.textContent ?? '';
+      const fullText = container.textContent;
       expect(fullText).not.toContain('ERR_INTERNAL_500');
       expect(fullText).not.toContain('secret stack frame details');
       expect(fullText).not.toContain('Error:');

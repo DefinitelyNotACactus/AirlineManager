@@ -52,13 +52,13 @@ describe('App adversarial checks', () => {
     const expectedSubheadline =
       'A standalone, single-player, turn-based airline simulation. Build routes, manage your fleet, and outmaneuver AI rivals\u2014directly in your browser.';
     const subheadline = screen.getByText(expectedSubheadline);
-    expect(subheadline.textContent?.replace(/\s+/g, ' ').trim()).toBe(expectedSubheadline);
+    expect(subheadline.textContent.replace(/\s+/g, ' ').trim()).toBe(expectedSubheadline);
 
     const expectedStatus = 'In active development. Pre-flight systems are coming online.';
     expect(screen.getByText(expectedStatus).textContent).toBe(expectedStatus);
 
     const expectedFooter = 'Build v0.1.0 \u00b7 a1b2c3d';
-    expect(screen.getByRole('contentinfo').textContent?.trim()).toBe(expectedFooter);
+    expect(screen.getByRole('contentinfo').textContent.trim()).toBe(expectedFooter);
 
     const decorativeSvgs = container.querySelectorAll('svg');
     expect(decorativeSvgs).toHaveLength(1);
@@ -99,13 +99,13 @@ describe('AppErrorBoundary adversarial checks', () => {
 
       const expectedCopy =
         'Something went wrong while loading AirlineManager. Reload the page to try again.';
-      expect(screen.getByText(expectedCopy).textContent?.trim()).toBe(expectedCopy);
+      expect(screen.getByText(expectedCopy).textContent.trim()).toBe(expectedCopy);
 
       const reloadButton = screen.getByRole('button', { name: 'Reload' });
       expect(reloadButton.getAttribute('type')).toBe('button');
-      expect(reloadButton.textContent?.trim()).toBe('Reload');
+      expect(reloadButton.textContent.trim()).toBe('Reload');
 
-      const domText = container.textContent ?? '';
+      const domText = container.textContent;
       const domHtml = container.innerHTML;
       for (const forbidden of [
         'ERR_INTERNAL_500',
@@ -146,7 +146,7 @@ describe('AppErrorBoundary adversarial checks', () => {
         ),
       ).toBeTruthy();
 
-      const domText = container.textContent ?? '';
+      const domText = container.textContent;
       const domHtml = container.innerHTML;
       expect(domText).not.toContain('ERR_PANIC_STRING_777');
       expect(domText).not.toContain('raw secret trace');
@@ -182,7 +182,7 @@ describe('AppErrorBoundary adversarial checks', () => {
         ),
       ).toBeTruthy();
 
-      const domText = container.textContent ?? '';
+      const domText = container.textContent;
       const domHtml = container.innerHTML;
       for (const forbidden of [
         'ERR_OBJ_901',
