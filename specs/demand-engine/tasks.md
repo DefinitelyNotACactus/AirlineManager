@@ -12,15 +12,15 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T2: Geography Helpers & Supply-Independent OD Potential Demand (Phase 1)
 
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Scope:** `src/engine/demand/geo.ts`, `src/engine/demand/potential.ts`, `src/engine/index.ts`, `tests/engine/demand/potential.test.ts`.
 - **Covers:** R3, AC2
 - **Done When:** `computeDistanceKm` (handling identical and antimeridian coordinates as `0` km) and `computeOdPotentialDemand` compute supply-independent Point-of-Sale potential demand per `(originRegion, destinationRegion)`, 4 segment splits summing to `1.0` (including zero-index fallback), and `round_trip`/`one_way` splits with bilateral affinity and seasonality support; unit tests and all quality gates pass.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added Haversine `computeDistanceKm` (`geo.ts`) and supply-independent gravity + 4-segment / trip-type `computeOdPotentialDemand` (`potential.ts`), re-exported via `src/engine/index.ts`. Verified with 17 unit/property tests at 100% coverage on `src/engine/**`.
 
 ## T3: Reachability & Pruned Physical Path Discovery (Phase 2a)
 
-- **Status:** `pending`
+- **Status:** `in_progress`
 - **Scope:** `src/engine/demand/paths.ts`, `src/engine/index.ts`, `tests/engine/demand/paths.test.ts`.
 - **Covers:** R4 (Phase 2a), AC3 (physical pathfinding & pure hubs)
 - **Done When:** `discoverPhysicalPaths` builds active airport-to-airport adjacency (supporting pure airside connecting hubs with zero `GroundBridge`s), skips unreachable region pairs, enforces cycle-free paths, era stop limits (direct/1-stop, 2-stop only for ultra-remote/early eras), online/alliance transfer rules, frequency-derived layover minutes, and circuity/elapsed-time caps; unit tests and all quality gates pass.
