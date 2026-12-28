@@ -713,8 +713,8 @@ describe('computeOdPotentialDemand adversarial and property invariants', () => {
       });
 
     for (let i = 0; i < 200; i += 1) {
-      const origin = nextRegion(`reg-o-${i}`);
-      const destination = nextRegion(`reg-d-${i}`);
+      const origin = nextRegion(`reg-o-${String(i)}`);
+      const destination = nextRegion(`reg-d-${String(i)}`);
       const useAffinity = nextUnit() > 0.35;
       const useOverride = nextUnit() > 0.5;
       const affinity: RegionAffinity | undefined = useAffinity

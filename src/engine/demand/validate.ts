@@ -309,8 +309,12 @@ function validateAlliances(alliances: readonly AllianceGroup[]): string | null {
   return null;
 }
 
+function isValidMaxStops(value: unknown): value is 1 | 2 {
+  return value === 1 || value === 2;
+}
+
 function validateEraConfig(config: EraConfig): string | null {
-  if (config.maxStops !== 1 && config.maxStops !== 2) {
+  if (!isValidMaxStops(config.maxStops)) {
     return 'Maximum stops must be 1 or 2.';
   }
   if (!isPositiveFinite(config.ultraRemoteDistanceKm)) {
