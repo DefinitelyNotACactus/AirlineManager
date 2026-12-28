@@ -28,15 +28,15 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T4: Canonical Mixed-Cabin Expansion, Round-Trip Pairing & Capping (Phase 2b)
 
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Scope:** `src/engine/demand/itineraries.ts`, `src/engine/index.ts`, `tests/engine/demand/itineraries.test.ts`.
 - **Covers:** R4 (Phase 2b), AC3 (mixed-cabin & round-trip pairing)
 - **Done When:** `buildCandidateItineraries` performs segment-independent 4-tier canonical mixed-cabin expansion with exact sum-of-legs fares and `Math.max(1, legFlightDistanceKm)`-weighted quality (co-located airport safe), pairs flight-edge-disjoint same-airline/alliance round-trips per target cabin tier _before_ deduplication (supporting asymmetric all-Economy returns paired with outbound Business/First and blocking same-edge shared-catchment loops), excludes one-way-only carriers from round-trip pools, generates canonical `itineraryKey`s, and enforces deterministic `MAX_CANDIDATES_PER_CARRIER_CABIN` capping; unit tests and all quality gates pass.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `buildCandidateItineraries` (`itineraries.ts`) implementing 4-tier mixed-cabin expansion, pre-dedup flight-edge-disjoint round-trip pairing, distance-weighted metrics safe at `0` km, canonical `itineraryKey`s, and `MAX_CANDIDATES_PER_CARRIER_CABIN` capping, re-exported via `src/engine/index.ts`. Verified with 17 tests (including a 25-world specification oracle & permutation invariance sweep) at 99.0% lines / 97.3% branches.
 
 ## T5: Ordered Brand Awareness Gate & Nested Logit Choice (Phases 3–4)
 
-- **Status:** `pending`
+- **Status:** `in_progress`
 - **Scope:** `src/engine/demand/choice.ts`, `src/engine/index.ts`, `tests/engine/demand/choice.test.ts`.
 - **Covers:** R5, R6, AC4, AC5
 - **Done When:** `evaluateSegmentChoices` implements $O(k)$ ordered awareness stratification with OTA era relaxation and unfamiliarity friction, per-direction normalized utilities, segment-specific `DO_NOT_FLY` with bilateral rail override (`railCompetitionFactor: 0`), 4-level log-sum-exp stabilized McFadden GEV Nested Logit, and guarded `effectiveCutoff` pruning; unit tests verify No Winner-Take-All, No Clone-Flight Exploit, No Monopoly Price Gouging, No Ghost Leakage (including fragmented-market guard), awareness ceilings, and `IV_fly` stimulation, with all quality gates passing.
