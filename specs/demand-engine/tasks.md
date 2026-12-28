@@ -36,15 +36,15 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T5: Ordered Brand Awareness Gate & Nested Logit Choice (Phases 3–4)
 
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Scope:** `src/engine/demand/choice.ts`, `src/engine/index.ts`, `tests/engine/demand/choice.test.ts`.
 - **Covers:** R5, R6, AC4, AC5
 - **Done When:** `evaluateSegmentChoices` implements $O(k)$ ordered awareness stratification with OTA era relaxation and unfamiliarity friction, per-direction normalized utilities, segment-specific `DO_NOT_FLY` with bilateral rail override (`railCompetitionFactor: 0`), 4-level log-sum-exp stabilized McFadden GEV Nested Logit, and guarded `effectiveCutoff` pruning; unit tests verify No Winner-Take-All, No Clone-Flight Exploit, No Monopoly Price Gouging, No Ghost Leakage (including fragmented-market guard), awareness ceilings, and `IV_fly` stimulation, with all quality gates passing.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `evaluateSegmentChoices` (`choice.ts`, re-exported via `src/engine/index.ts`) plus internal `buildAwarenessStrata` and `evaluateVisibleStratumChoices` helpers for `T6` spillover passes, with overflow-clamped utilities (`[-1e6, 1e6]`) and bitwise leaf sorting. Verified with 22 unit/adversarial tests at 99.5% lines / 93.4% branches.
 
 ## T6: Coupled Bottleneck Spillover & Flow-Conserving Integer Settlement (Phase 5)
 
-- **Status:** `pending`
+- **Status:** `in_progress`
 - **Scope:** `src/engine/demand/spillover.ts`, `src/engine/index.ts`, `tests/engine/demand/spillover.test.ts`.
 - **Covers:** R7, AC6
 - **Done When:** `allocateCapacityWithSpillover` resolves shared `(flightEdgeId, cabin)` pools using inner tightest-bottleneck proportional rationing (eliminating phantom spill on unsaturated legs, unconditionally saturating tightest bottlenecks and exact-fill legs `<= 1e-9` to prevent negative `rMin`/zombie capacity, and releasing paired-leg capacity automatically), tracks non-double-counted bottleneck spill, routes post-cap residual spill to `DO_NOT_FLY`, and executes 1-ULP-clamped per-pool-budgeted constrained largest-remainder integer settlement preserving round-trip/connecting integrity, `<= seatsOffered`, and `<= poolContinuousCommitted`; unit tests and all quality gates pass.

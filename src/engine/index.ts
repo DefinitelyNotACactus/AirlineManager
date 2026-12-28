@@ -53,6 +53,7 @@ export type {
   TripType,
   ValidationResult,
 } from '@/engine/demand/types';
+export { evaluateSegmentChoices } from '@/engine/demand/choice';
 export { computeDistanceKm } from '@/engine/demand/geo';
 export { buildCandidateItineraries } from '@/engine/demand/itineraries';
 export { discoverPhysicalPaths } from '@/engine/demand/paths';
