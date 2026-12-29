@@ -60,11 +60,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T8: Three-Region Read-Only SolidJS HUD, Lazy `GlobeViewport` & UI Tests
 
-- **Status:** `pending`
-- **Scope:** `src/ui/`, `src/index.css`, `tests/ui/`.
+- **Status:** `done`
+- **Scope:** `src/renderer/globe/globeScene.ts`, `src/ui/`, `src/index.css`, `tests/ui/`.
 - **Covers:** R7, AC1, AC7
 - **Done When:** `src/ui/` replaces the "COMING SOON" screen with the three-region read-only Globe HUD (`TopBar` with `<h1>AirlineManager</h1>`, live `Revenue`/`Pax`/`Current Turn` + `data-preview="true"` baselines + `Next Turn`; dynamic `OverlaysRail`; `BottomDock` outside `<footer>` with 6 preview drawers + `AttributionPopover`; exclusive `getBuildStamp()` `<footer>` matching `e2e/smoke.spec.ts`; contextual `InspectorDrawer` with pure airside hub notice, per-cabin slices, `RegionAirlineSnapshot` rows, and hidden-by-filter notice; calm `StatusBanner`; LIFO `Escape`; and lazy `GlobeViewport` falling back cleanly from `GlobeScene` to `Canvas2DGlobe` with chunk-retry UI); SolidJS tests (`tests/ui/`) verify all HUD states, `{ ok: false }` turn preservation, and zero direct `three` imports, with `pnpm run verify:fast` (including two-gate `check:size`) green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `mountWebGLGlobe` in `src/renderer/globe/globeScene.ts` and built the three-region read-only SolidJS HUD (`App.tsx`, `TopBar.tsx`, `OverlaysRail.tsx`, `BottomDock.tsx`, `AttributionPopover.tsx`, `InspectorDrawer.tsx`, `StatusBanner.tsx`, `GlobeViewport.tsx`, `formatters.ts`, `hudCopy.ts`), preserving `<h1>AirlineManager</h1>` and exclusive `<footer>` build stamp. Verified 54/54 UI+globe tests; Entry Shell `44.89 KiB / 150 KiB`, Lazy Chunks `189.62 KiB / 260 KiB` gzipped.
 
 ## T9: Playwright E2E Verification & Full Pipeline Gate
 

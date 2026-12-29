@@ -24,6 +24,7 @@ import {
   type CameraVelocity,
 } from '@/renderer/math/cameraMath';
 import { pickEntity } from '@/renderer/math/picking';
+import { createRenderRuntime } from '@/renderer/runtime/createRenderRuntime';
 import type { SceneMountContext } from '@/renderer/runtime/types';
 import {
   CAMERA_FAR,
@@ -32,6 +33,7 @@ import {
   CAMERA_PRESET_GLOBAL,
   type CameraState,
   type GlobeRenderState,
+  type GlobeView,
   type GlobeViewModel,
   type OverlayDescriptor,
   type PointerKind,
@@ -723,5 +725,103 @@ export function createGlobeScene(options: GlobeSceneOptions = {}): GlobeSceneVie
         statusListeners.clear();
       }
     },
+  };
+}
+
+export type MountWebGLGlobeResult =
+  | {
+      readonly ok: true;
+      readonly view: GlobeView;
+      readonly onContextLost: (cb: () => void) => () => void;
+    }
+  | { readonly ok: false; readonly reason: 'webgl-unavailable' };
+
+export function mountWebGLGlobe(hostElement: HTMLElement): MountWebGLGlobeResult {
+  const runtimeResult = createRenderRuntime();
+  if (!runtimeResult.ok) {
+    return { ok: false, reason: 'webgl-unavailable' };
+  }
+  const runtime = runtimeResult.runtime;
+  let scene: GlobeSceneView | undefined;
+  try {
+    scene = createGlobeScene();
+    runtime.attachScene(scene, hostElement);
+  } catch (error) {
+    if (scene !== undefined) {
+      try {
+        scene.dispose();
+      } catch {
+        void 0;
+      }
+    }
+    try {
+      runtime.dispose();
+    } catch {
+      void 0;
+    }
+    throw error;
+  }
+
+  const mountedScene = scene;
+  let disposed = false;
+  const view: GlobeView = {
+    engineKind: 'webgl',
+    getOverlays: (): readonly OverlayDescriptor[] => mountedScene.getOverlays(),
+    setViewModel: (vm: GlobeViewModel): void => {
+      mountedScene.setViewModel(vm);
+    },
+    setRenderState: (state: GlobeRenderState): void => {
+      mountedScene.setRenderState(state);
+    },
+    focusView: (target: CameraState, instant?: boolean): void => {
+      mountedScene.focusView(target, instant);
+    },
+    setOverlayVisible: (overlayId: string, visible: boolean): void => {
+      mountedScene.setOverlayVisible(overlayId, visible);
+    },
+    onSelect: (cb: (entity: SelectionEntity | null) => void): (() => void) =>
+      mountedScene.onSelect(cb),
+    onHover: (cb: (entity: SelectionEntity | null) => void): (() => void) =>
+      mountedScene.onHover(cb),
+    onRenderActivity: (cb: (active: boolean) => void): (() => void) =>
+      mountedScene.onRenderActivity(cb),
+    onStatusMessage: (cb: (message: string | null) => void): (() => void) =>
+      mountedScene.onStatusMessage(cb),
+    dispose: (): void => {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      let firstError: Error | undefined;
+      const recordError = (error: unknown): void => {
+        if (firstError === undefined) {
+          firstError = error instanceof Error ? error : new Error(String(error));
+        }
+      };
+      try {
+        runtime.detachCurrentScene(false);
+      } catch (error) {
+        recordError(error);
+      }
+      try {
+        mountedScene.dispose();
+      } catch (error) {
+        recordError(error);
+      }
+      try {
+        runtime.dispose();
+      } catch (error) {
+        recordError(error);
+      }
+      if (firstError !== undefined) {
+        throw firstError;
+      }
+    },
+  };
+
+  return {
+    ok: true,
+    view,
+    onContextLost: (cb: () => void): (() => void) => runtime.onContextLost(cb),
   };
 }
