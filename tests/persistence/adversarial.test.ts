@@ -268,10 +268,13 @@ describe('migrateEnvelope adversarial edge cases', () => {
   });
 
   it('supports null-prototype objects as valid envelopes', () => {
-    const nullProtoEnvelope: Record<string, unknown> = Object.assign(Object.create(null), {
-      schemaVersion: 1,
-      state: { seed: 5, rngState: 5, turn: 0 },
-    });
+    const nullProtoEnvelope: Record<string, unknown> = Object.assign(
+      Object.create(null) as Record<string, unknown>,
+      {
+        schemaVersion: 1,
+        state: { seed: 5, rngState: 5, turn: 0 },
+      },
+    );
 
     const result = migrateEnvelope(nullProtoEnvelope, CURRENT_SCHEMA_VERSION, {});
     expect(result.ok).toBe(true);

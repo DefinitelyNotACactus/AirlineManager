@@ -44,4 +44,9 @@ AirlineManager is a standalone, single-player, turn-based airline simulation web
 - Develop each feature on a dedicated branch (`feat/<feature-slug>`).
 - **One commit per feature on `main`:** squash-merge the completed feature branch so `main` contains exactly one commit with the feature's specs, code, and tests together.
 - Use Conventional Commits (`feat:`, `fix:`, `chore:`, `ci:`, `docs:`) with a maximum commit message length of 128 characters.
-- Every task handoff and feature merge must pass all deterministic quality gates (`lint`, `format`, `typecheck`, `test`, `build`, and `e2e` when present).
+- Every feature merge must pass `pnpm run verify` (`verify:fast` = `lint`, `format:check`, `typecheck`, `test`, `build`, `check:size`; plus `test:e2e`). During `task-loop`, the Implementer runs `pnpm run verify:fast` per task, the Verifier runs only targeted checks on any new adversarial tests it writes, and the Coordinator hands off tasks without duplicating verification runs.
+
+## Automate Before You Review
+
+- Any rule that can be checked mechanically must be enforced by a lint rule, type check, test threshold, or script, never by agent judgment. When you notice a reviewable rule that could be automated, automate it.
+- Reviewers spend their effort only on what tooling cannot check: spec conformance, correctness of logic and math, edge cases, and test adequacy.

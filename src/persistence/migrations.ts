@@ -63,11 +63,7 @@ export function migrateEnvelope(
     let version = initialVersion;
 
     while (version < targetVersion) {
-      if (
-        typeof migrations !== 'object' ||
-        migrations === null ||
-        !Object.prototype.hasOwnProperty.call(migrations, version)
-      ) {
+      if (!Object.prototype.hasOwnProperty.call(migrations, version)) {
         return { ok: false, message: MESSAGE_CANNOT_UPGRADE };
       }
 

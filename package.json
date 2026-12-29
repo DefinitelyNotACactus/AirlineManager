@@ -19,7 +19,11 @@
     "check:commit": "commitlint",
     "check:size": "node scripts/check-bundle-size.mjs",
     "test:e2e": "playwright test --config=playwright.config.ts",
-    "test:smoke": "playwright test --config=playwright.smoke.config.ts"
+    "test:smoke": "playwright test --config=playwright.smoke.config.ts",
+    "check:scope": "node scripts/check-scope.mjs",
+    "verify:fast": "pnpm run lint && pnpm run format:check && pnpm run typecheck && pnpm run test && pnpm run build && pnpm run check:size",
+    "verify": "pnpm run verify:fast && pnpm run test:e2e",
+    "verify:task": "node scripts/verify-task.mjs"
   },
   "dependencies": {
     "solid-js": "^1.9.21",

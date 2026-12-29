@@ -7,6 +7,15 @@ import tseslint from 'typescript-eslint';
 
 const ALL_CODE_FILES = ['**/*.{js,mjs,cjs,ts,tsx,mts,cts}'];
 const TS_FILES = ['**/*.{ts,tsx,mts,cts}'];
+const TYPE_CHECKED_FILES = ['src/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}'];
+
+const FOCUSED_OR_SKIPPED_TEST_PROPERTIES = ['describe', 'it', 'test'].flatMap((object) =>
+  ['only', 'skip', 'todo'].map((property) => ({
+    object,
+    property,
+    message: 'Focused, skipped, or todo tests are forbidden; every test must run.',
+  })),
+);
 
 const noCommentsPlugin = {
   meta: {
@@ -110,6 +119,25 @@ export default defineConfig([
     extends: [...tseslint.configs.strict],
   },
   {
+    files: TYPE_CHECKED_FILES,
+    extends: [...tseslint.configs.strictTypeChecked],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      '@typescript-eslint/switch-exhaustiveness-check': 'error',
+    },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/consistent-type-assertions': ['error', { assertionStyle: 'never' }],
+    },
+  },
+  {
     files: [
       '*.{js,mjs,cjs,ts,mts,cts}',
       'scripts/**/*.{js,mjs,cjs,ts,mts,cts}',
@@ -154,12 +182,14 @@ export default defineConfig([
     files: ['tests/**/*.{js,mjs,cjs,ts,tsx,mts,cts}', 'e2e/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
     rules: {
       'no-restricted-globals': ['error', ...TEST_RESTRICTED_GLOBALS],
+      '@typescript-eslint/only-throw-error': 'off',
       'no-restricted-properties': [
         'error',
         {
           property: 'waitForTimeout',
           message: 'Do not use waitForTimeout sleeps in tests; assert behavior with timeouts.',
         },
+        ...FOCUSED_OR_SKIPPED_TEST_PROPERTIES,
       ],
     },
   },
@@ -187,7 +217,11 @@ export default defineConfig([
           ],
         },
       ],
-      'no-restricted-globals': ['error', ...ENGINE_RESTRICTED_GLOBALS],
+      'no-restricted-globals': [
+        'error',
+        ...ENGINE_RESTRICTED_GLOBALS,
+        { name: 'Intl', message: 'src/engine/ must not use locale-dependent Intl APIs.' },
+      ],
       'no-restricted-properties': [
         'error',
         {
@@ -195,6 +229,19 @@ export default defineConfig([
           property: 'random',
           message: 'src/engine/ must not use Math.random(); use the seeded PRNG.',
         },
+        {
+          property: 'localeCompare',
+          message: 'src/engine/ must use UTF-16 code-point ordering, never localeCompare.',
+        },
+        {
+          property: 'toLocaleString',
+          message: 'src/engine/ must not format locale-dependent strings.',
+        },
+      ],
+      'no-param-reassign': ['error', { props: true }],
+      '@typescript-eslint/prefer-readonly-parameter-types': [
+        'error',
+        { ignoreInferredTypes: true, treatMethodsAsReadonly: true },
       ],
     },
   },
