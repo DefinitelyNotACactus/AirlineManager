@@ -44,11 +44,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T6: GPU-Instanced Network Overlays (Airports, Routes, OD Chords, Catchments)
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/renderer/globe/overlays/airportsOverlay.ts`, `src/renderer/globe/overlays/routesOverlay.ts`, `src/renderer/globe/overlays/odDemandOverlay.ts`, `src/renderer/globe/overlays/catchmentsOverlay.ts`, `src/renderer/globe/globeScene.ts`, `tests/renderer/globe/dataOverlays.test.ts`.
 - **Covers:** R5, AC5
 - **Done When:** `AirportsOverlay` (`InstancedMesh` pins + selection/catchment halo at `1.0080 R`), `RoutesOverlay` (`InstancedBufferGeometry` camera-facing slerp ribbon shader using exact R2 antipodal-safe math and `1.0065 R -> 1.0900 R` band, `instanceCount` compaction, cabin-aware filtering, zero `uTime`/moving bubbles, `0`-route safe), `OdDemandOverlay`, and `CatchmentsOverlay` are registered in `GlobeScene`; unit tests verify buffer packing, `0`-route safety, cabin-filter updates, and `pnpm run verify:fast` passes.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `airportsOverlay.ts` (2 `InstancedMesh` draw calls at `1.0080 R`), `routesOverlay.ts` (single `InstancedBufferGeometry`, `SEGMENTS = 48`, antipodal-safe R2 slerp shader with `#include <colorspace_fragment>`, zero `uTime`/bubbles, `instanceCount` compaction), `odDemandOverlay.ts` (`1.0055 R`, 32-segment `LineSegments`), and `catchmentsOverlay.ts` (`1.0040 R` `LineSegments`), all disposing replaced geometries on growth and registered in `globeScene.ts` in order `0..6` (25/25 globe tests passing).
 
 ## T7: Scoped Zero-`three` `Canvas2DGlobe` Fallback Renderer
 

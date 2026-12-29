@@ -1,8 +1,12 @@
 import { Group, PerspectiveCamera, Scene } from 'three';
 import { createDefaultOverlayVisibility } from '@/renderer/globe/layersConfig';
 import { createOverlayRegistry } from '@/renderer/globe/overlayRegistry';
+import { createAirportsOverlay } from '@/renderer/globe/overlays/airportsOverlay';
 import { createAtmosphereOverlay } from '@/renderer/globe/overlays/atmosphereOverlay';
 import { createBordersOverlay } from '@/renderer/globe/overlays/bordersOverlay';
+import { createCatchmentsOverlay } from '@/renderer/globe/overlays/catchmentsOverlay';
+import { createOdDemandOverlay } from '@/renderer/globe/overlays/odDemandOverlay';
+import { createRoutesOverlay } from '@/renderer/globe/overlays/routesOverlay';
 import { createTerrainOverlay } from '@/renderer/globe/overlays/terrainOverlay';
 import type {
   GlobeOverlay,
@@ -101,10 +105,29 @@ function getPinchDistance(pointers: ReadonlyMap<number, ActivePointer>): number 
 
 export function createGlobeScene(options: GlobeSceneOptions = {}): GlobeSceneView {
   const registry = createOverlayRegistry();
+  const extraIds = new Set((options.extraOverlays ?? []).map((overlay) => overlay.descriptor.id));
   if (options.includeDefaultOverlays !== false) {
-    registry.register(createTerrainOverlay(options.terrainSource));
-    registry.register(createBordersOverlay());
-    registry.register(createAtmosphereOverlay());
+    if (!extraIds.has('terrain')) {
+      registry.register(createTerrainOverlay(options.terrainSource));
+    }
+    if (!extraIds.has('borders')) {
+      registry.register(createBordersOverlay());
+    }
+    if (!extraIds.has('catchments')) {
+      registry.register(createCatchmentsOverlay());
+    }
+    if (!extraIds.has('odDemand')) {
+      registry.register(createOdDemandOverlay());
+    }
+    if (!extraIds.has('routes')) {
+      registry.register(createRoutesOverlay());
+    }
+    if (!extraIds.has('airports')) {
+      registry.register(createAirportsOverlay());
+    }
+    if (!extraIds.has('atmosphere')) {
+      registry.register(createAtmosphereOverlay());
+    }
   }
   if (options.extraOverlays !== undefined) {
     for (const overlay of options.extraOverlays) {
@@ -121,6 +144,7 @@ export function createGlobeScene(options: GlobeSceneOptions = {}): GlobeSceneVie
 
   let mountCtx: SceneMountContext | null = null;
   let overlayCtx: GlobeOverlayContext | null = null;
+  let latestViewportSize: { width: number; height: number; dpr: number } | null = null;
   let threeScene: Scene | null = null;
   let threeCamera: PerspectiveCamera | null = null;
   let detachListeners: (() => void) | null = null;
@@ -477,6 +501,7 @@ export function createGlobeScene(options: GlobeSceneOptions = {}): GlobeSceneVie
       threeCamera = null;
       overlayCtx = null;
       mountCtx = null;
+      latestViewportSize = null;
     }
   };
 
@@ -510,6 +535,7 @@ export function createGlobeScene(options: GlobeSceneOptions = {}): GlobeSceneVie
       }
       mountCtx = ctx;
       const size = ctx.getViewportSize();
+      latestViewportSize = { width: size.width, height: size.height, dpr: size.dpr };
       const aspect = Math.max(1, size.width) / Math.max(1, size.height);
       const scene = new Scene();
       const camera = new PerspectiveCamera(CAMERA_FOV_DEG, aspect, CAMERA_NEAR, CAMERA_FAR);
@@ -524,7 +550,7 @@ export function createGlobeScene(options: GlobeSceneOptions = {}): GlobeSceneVie
         scheduler: ctx.scheduler,
         resources: ctx.resources,
         qualityTier: ctx.qualityTier,
-        getViewportSize: () => ctx.getViewportSize(),
+        getViewportSize: () => latestViewportSize ?? ctx.getViewportSize(),
       };
 
       updateCameraTransform();
@@ -549,12 +575,17 @@ export function createGlobeScene(options: GlobeSceneOptions = {}): GlobeSceneVie
       ctx.scheduler.invalidate();
     },
 
-    resize(width: number, height: number): void {
+    resize(width: number, height: number, dpr?: number): void {
+      const nextDpr = dpr ?? latestViewportSize?.dpr ?? mountCtx?.getViewportSize().dpr ?? 1;
+      latestViewportSize = { width, height, dpr: nextDpr };
       if (threeCamera === null) {
         return;
       }
       threeCamera.aspect = Math.max(1, width) / Math.max(1, height);
       threeCamera.updateProjectionMatrix();
+      if (overlayCtx !== null && currentVm !== null) {
+        registry.updateAll(currentVm, currentState, overlayCtx);
+      }
       mountCtx?.scheduler.invalidate();
     },
 
