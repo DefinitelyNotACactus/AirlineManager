@@ -28,11 +28,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T4: Shared Lazy 3D Runtime (`RenderRuntime`, `RenderScheduler`, `ResourceRegistry`)
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/renderer/runtime/`, `tests/renderer/runtime/`.
 - **Covers:** R4, AC4
 - **Done When:** `src/renderer/runtime/` delivers concrete `three`-typed `types.ts` (zero `unknown` handles, zero `as` casts), idempotent LIFO `ResourceRegistry`, demand-driven `0 fps` idle `RenderScheduler` (`visibilitychange` guard), `QualityTier` detection, and `createRenderRuntime` (WebGL2 `getContext('webgl2')` pre-probe returning `{ ok: false, reason: 'webgl-unavailable' }` with zero `console.error`, single `WebGLRenderer` reuse with optional `rendererFactory` test seam, `SceneModule` attach/detach/pause, `webglcontextlost`/`restored`); Vitest `jsdom` tests verify zero-error unavailable probe, single context reuse, `0 fps` idle stop, and zero resource leaks with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added concrete `three`-typed `src/renderer/runtime/` (`types.ts`, `resourceRegistry.ts`, `qualityTier.ts`, `scheduler.ts`, `createRenderRuntime.ts`) with zero-error `getContext('webgl2')` pre-probe, per-scene scoped `RenderScheduler` isolation, single `WebGLRenderer` reuse with `rendererFactory` test seam, `ResizeObserver`+fallback, error-collecting LIFO disposal, and `webglcontextlost`/`restored` handling (22/22 `jsdom` tests passing).
 
 ## T5: Shared Border Decoder, `GlobeScene` Host & Base Earth Overlays
 
