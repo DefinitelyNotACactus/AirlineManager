@@ -12,11 +12,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T2: Engine-Agnostic Renderer Contracts & Pure Spherical/Camera/Picking Math
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/renderer/types.ts`, `src/renderer/math/`, `tests/renderer/math/`.
 - **Covers:** R2, R3, AC2
 - **Done When:** `src/renderer/types.ts` defines all engine-agnostic renderer, ViewModel, filter, camera preset, and `GlobeView` contracts with zero `three` or DOM imports; `src/renderer/math/` implements `SphereGeometry`-aligned `spherical.ts`, antipodal/coincident-safe slerp arc math (`1.0065 R -> 1.0900 R`), `cameraMath.ts` (bounds, exponential damping in `deg/s`, fly-to, `reducedMotion`, `'perspective'` and `'orthographic'` projections with sphere-horizon occlusion), `picking.ts` (23-segment 2D route distance, mouse/touch radii, `airport > route > screenDistPx > compareUtf16` tie-break), and `colors.ts`; unit/property tests pass with `>= 90%` per-file coverage and `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added engine-agnostic contracts and monotonic layer/camera constants in `src/renderer/types.ts`, plus pure math modules `spherical.ts`, `cameraMath.ts`, `picking.ts`, and `colors.ts` (97–100% per-file coverage, 30+ tests including Verifier adversarial tests). Note for T3: `computeArcFrame(a, b)` uses `normalize(a x b)` matching the T6 shader, so opposite-direction edges (`B -> A`) negate `n` relative to `A -> B`; scale undirected `laneRank` by direction sign (`compareUtf16(origin, dest) <= 0 ? 1 : -1`) so opposite-direction routes fan apart cleanly.
 
 ## T3: Pure `DemandSnapshot` ViewModel Adapter & Curated `2026-12` World Snapshot
 
