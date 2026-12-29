@@ -68,8 +68,8 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T9: Playwright E2E Verification & Full Pipeline Gate
 
-- **Status:** `pending`
-- **Scope:** `e2e/landing.spec.ts`, `e2e/globe.spec.ts`.
+- **Status:** `done`
+- **Scope:** `playwright.config.ts`, `e2e/landing.spec.ts`, `e2e/globe.spec.ts`.
 - **Covers:** R8, AC7, AC8
 - **Done When:** `e2e/landing.spec.ts` verifies the live Globe HUD on desktop (`1280x800`) and mobile (`375x667`) with `<h1>AirlineManager</h1>`, anchored `BUILD_STAMP_PATTERN` exclusively inside `<footer>`, zero horizontal overflow, zero console/page/HTTP errors, and zero third-party requests; `e2e/globe.spec.ts` verifies live KPI updates on `Next Turn`, overlay toggles, preview drawer, attribution popover, LIFO `Escape`, forced no-WebGL `canvas2d` fallback with zero `console.error` and calm `StatusBanner`, and idle `0 fps` settlement; full `pnpm run verify` exits `0`.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Updated `playwright.config.ts` (`testMatch: /(landing|globe)\.spec\.ts/`), updated `e2e/landing.spec.ts` for the live Globe HUD while preserving `<h1>AirlineManager</h1>` and exclusive `<footer>` `BUILD_STAMP_PATTERN`, and added `e2e/globe.spec.ts` covering desktop/mobile live HUD, `Next Turn`, preview tags, overlay toggles, preview drawer + attribution popover + LIFO `Escape`, forced no-WebGL `canvas2d` fallback with zero `console.error`, and idle `0 fps` settlement (`6/6` E2E tests passing).
