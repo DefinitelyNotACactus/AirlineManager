@@ -52,11 +52,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T7: Scoped Zero-`three` `Canvas2DGlobe` Fallback Renderer
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/renderer/fallback/`, `tests/renderer/fallback/`.
 - **Covers:** R5, AC6
 - **Done When:** `src/renderer/fallback/canvas2dGlobe.ts` (zero `three` imports) implements `GlobeView` (`engineKind: 'canvas2d'`) reusing `src/renderer/math/*` (`'orthographic'` projection + `pickEntity`), `src/renderer/shared/worldBorders.ts`, and `GlobeViewModel` with ocean sphere, coastlines, airport pins, flat low-profile slerp arcs, OD chords, catchment spokes, drag/zoom, picking, and demand-driven `0 fps` idle RAF stop; `jsdom` mocked-canvas tests verify `GlobeView` parity, picking, idle stop, clean disposal, and `pnpm run verify:fast` passes.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added zero-`three` `src/renderer/fallback/canvas2dGlobe.ts` (`createCanvas2DGlobe`) implementing full `GlobeView` parity (`engineKind: 'canvas2d'`, 7 descriptors `0..6`, `'orthographic'` projection + `pickEntity` sharing `measureViewportRect`, DPR-safe backing store, antimeridian-safe borders, cabin-filtered slerp arcs, OD chords, catchment spokes, idle `0 fps` RAF loop, graceful null-2D status message, error-collecting `dispose()`, 17/17 tests passing).
 
 ## T8: Three-Region Read-Only SolidJS HUD, Lazy `GlobeViewport` & UI Tests
 
