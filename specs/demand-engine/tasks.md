@@ -44,15 +44,15 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T6: Coupled Bottleneck Spillover & Flow-Conserving Integer Settlement (Phase 5)
 
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Scope:** `src/engine/demand/spillover.ts`, `src/engine/index.ts`, `tests/engine/demand/spillover.test.ts`.
 - **Covers:** R7, AC6
 - **Done When:** `allocateCapacityWithSpillover` resolves shared `(flightEdgeId, cabin)` pools using inner tightest-bottleneck proportional rationing (eliminating phantom spill on unsaturated legs, unconditionally saturating tightest bottlenecks and exact-fill legs `<= 1e-9` to prevent negative `rMin`/zombie capacity, and releasing paired-leg capacity automatically), tracks non-double-counted bottleneck spill, routes post-cap residual spill to `DO_NOT_FLY`, and executes 1-ULP-clamped per-pool-budgeted constrained largest-remainder integer settlement preserving round-trip/connecting integrity, `<= seatsOffered`, and `<= poolContinuousCommitted`; unit tests and all quality gates pass.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `allocateCapacityWithSpillover` (`spillover.ts`, re-exported via `src/engine/index.ts`) plus internal `formatLegCabinKey`, with inner tightest-bottleneck rationing, bit-exact unconstrained `spilledDemand === 0`, prototype-safe `toSortedRecord`, and permutation-invariant UTF-16 largest-remainder settlement. Verified with 23 unit/adversarial tests at 100% lines / 91.7% branches.
 
 ## T7: Turn Orchestrator (`resolveDemandTurn`), UI-Ready `DemandSnapshot` & Invariant Suite
 
-- **Status:** `pending`
+- **Status:** `in_progress`
 - **Scope:** `src/engine/demand/resolve.ts`, `src/engine/index.ts`, `tests/engine/demand/resolve.test.ts`, `tests/engine/demand/invariants.test.ts`.
 - **Covers:** R1, R8, AC5, AC6, AC7, AC8
 - **Done When:** `resolveDemandTurn` orchestrates Phases 1–5 into the sorted, plain-JSON UI-ready `DemandSnapshot` (flight-cabin metrics with exact integer revenue and `localPassengers`/`connectingPassengers`, OD market breakdowns with non-double-counted `spilledDemand`, `regionAirlines` summaries, `totalSystemPotentialDemand` + `reachablePotentialDemand` conservation), passes all 6 core invariant tests, asymmetric round-trip/one-way load tests, and a 25-region / 35-airport / 120-edge multi-hub determinism & scale test (`< 1500 ms` under `v8` coverage) at `>= 90%` line/branch coverage on `src/engine/**`, with every repo quality gate (`lint`, `format:check`, `typecheck`, `test`, `build`, `check:size`, `test:e2e`) exiting `0`.

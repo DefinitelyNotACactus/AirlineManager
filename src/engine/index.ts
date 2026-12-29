@@ -58,4 +58,5 @@ export { computeDistanceKm } from '@/engine/demand/geo';
 export { buildCandidateItineraries } from '@/engine/demand/itineraries';
 export { discoverPhysicalPaths } from '@/engine/demand/paths';
 export { computeOdPotentialDemand } from '@/engine/demand/potential';
+export { allocateCapacityWithSpillover } from '@/engine/demand/spillover';
 export { validateDemandInput } from '@/engine/demand/validate';
