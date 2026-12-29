@@ -36,11 +36,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T5: Shared Border Decoder, `GlobeScene` Host & Base Earth Overlays
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/renderer/shared/`, `src/renderer/globe/types.ts`, `src/renderer/globe/layersConfig.ts`, `src/renderer/globe/overlayRegistry.ts`, `src/renderer/globe/globeScene.ts`, `src/renderer/globe/overlays/terrainOverlay.ts`, `src/renderer/globe/overlays/atmosphereOverlay.ts`, `src/renderer/globe/overlays/bordersOverlay.ts`, `tests/renderer/shared/`, `tests/renderer/globe/globeScene.test.ts`, `tests/renderer/globe/baseOverlays.test.ts`.
 - **Covers:** R5, AC5
 - **Done When:** `src/renderer/shared/worldBorders.ts` validates `world-atlas/countries-110m.json` with zero `as` casts and outputs antimeridian-safe 3D segments; `GlobeScene` implements `SceneModule` + `GlobeView` + `registerOverlay` with `< 6 px` click/drag detection, `'perspective'` `pickEntity`, and touch ghost-hover suppression; `TerrainOverlay` (behind `TerrainSource`), `AtmosphereOverlay`, and `BordersOverlay` mount/update/dispose cleanly; tests verify custom mock `GlobeOverlay` extensibility, zero antimeridian border streaks, and `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added zero-`three`/zero-`as` `src/renderer/shared/worldBorders.ts` (`getWorldBorders`, `decodeBorderSegmentsFromTopology`), `src/renderer/globe/types.ts`, `layersConfig.ts`, open `overlayRegistry.ts`, `globeScene.ts` (`createGlobeScene` with `< 6 px` click/drag, `'perspective'` `pickEntity`, touch ghost-hover suppression, pinch/wheel zoom, idle `0 fps` settlement), and base overlays (`terrainOverlay` behind `TerrainSource`, `uMaxRim`-normalized `BackSide` Fresnel `atmosphereOverlay`, antimeridian-safe `bordersOverlay`; 19/19 tests passing).
 
 ## T6: GPU-Instanced Network Overlays (Airports, Routes, OD Chords, Catchments)
 
