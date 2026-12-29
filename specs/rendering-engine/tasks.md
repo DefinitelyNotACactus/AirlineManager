@@ -1,0 +1,75 @@
+# Tasks: 3D/2D Rendering Engine & Read-Only Globe HUD
+
+Status values: `pending` | `in_progress` | `split` | `done`
+
+## T1: Renderer Dependencies, ESLint/Vitest Boundaries & Two-Gate Bundle Budget
+
+- **Status:** `pending`
+- **Scope:** `AGENTS.md`, `package.json`, `pnpm-lock.yaml`, `eslint.config.mjs`, `vitest.config.ts`, `scripts/check-bundle-size.mjs`.
+- **Covers:** R1, AC1
+- **Done When:** Pinned dependencies (`three@0.188.0`, `@types/three@0.188.0`, `world-atlas@2.0.2`, `topojson-client@3.1.0`, `@types/topojson-client`) are installed; `AGENTS.md` and `eslint.config.mjs` enforce all `src/renderer/`, `src/data/`, and `src/ui/` import and global-isolation rules (preserving `RELATIVE_IMPORT_PATTERN`, blocking browser/DOM/Node/timer globals in `src/data/**`, `src/renderer/math/**`, `src/renderer/types.ts`, and `src/renderer/viewModel.ts`, and blocking `src/data/` in `src/engine/` and `src/persistence/`); `vitest.config.ts` adds `src/renderer/math/**/*.ts` and `src/renderer/viewModel.ts` to `>= 90%` per-file coverage and configures a `renderer-dom` (`jsdom`) project for `tests/renderer/{runtime,shared,globe,fallback}/**/*.test.ts`; `scripts/check-bundle-size.mjs` replaces the legacy `500 KiB` uncompressed cap with the two-gate Entry Shell (`<= 150 KiB` gzipped) and Lazy Renderer Chunks (`<= 260 KiB` gzipped) check stripping `/AirlineManager/` from `dist/index.html`; and `pnpm run verify:fast` passes.
+- **Handoff Notes:** _None yet._
+
+## T2: Engine-Agnostic Renderer Contracts & Pure Spherical/Camera/Picking Math
+
+- **Status:** `pending`
+- **Scope:** `src/renderer/types.ts`, `src/renderer/math/`, `tests/renderer/math/`.
+- **Covers:** R2, R3, AC2
+- **Done When:** `src/renderer/types.ts` defines all engine-agnostic renderer, ViewModel, filter, camera preset, and `GlobeView` contracts with zero `three` or DOM imports; `src/renderer/math/` implements `SphereGeometry`-aligned `spherical.ts`, antipodal/coincident-safe slerp arc math (`1.0065 R -> 1.0900 R`), `cameraMath.ts` (bounds, exponential damping in `deg/s`, fly-to, `reducedMotion`, `'perspective'` and `'orthographic'` projections with sphere-horizon occlusion), `picking.ts` (23-segment 2D route distance, mouse/touch radii, `airport > route > screenDistPx > compareUtf16` tie-break), and `colors.ts`; unit/property tests pass with `>= 90%` per-file coverage and `pnpm run verify:fast` green.
+- **Handoff Notes:** _None yet._
+
+## T3: Pure `DemandSnapshot` ViewModel Adapter & Curated `2026-12` World Snapshot
+
+- **Status:** `pending`
+- **Scope:** `src/renderer/viewModel.ts`, `src/data/`, `tests/renderer/viewModel.test.ts`, `tests/data/`.
+- **Covers:** R3, R6, R8, AC3
+- **Done When:** `src/renderer/viewModel.ts` implements `buildGlobeViewModel` (canonical `compareUtf16` sorting, bidirectional airport throughput, pure airside hubs, N:1 `flightCabins` grouping with `cabinMask` and `CabinSliceVM`, parallel `laneRank` fanning, undirected top-25 OD chord aggregation, coincident-endpoint warning suppression, and player live KPIs) at `>= 90%` per-file coverage; `src/data/` delivers curated `2026-12` `worldSnapshot.ts` (multi-airport catchments, pure airside hub, all 4 cabins, `LAX <-> HND` and `SYD <-> LAX` antimeridian corridors, 6 fictional airlines, non-cumulative `advanceWorldMonth`) and `attribution.ts`; permutation-invariance tests, 12-turn `resolveDemandTurn` validation, and the `< 16 ms` synthetic scale test (`120` regions, `250` airports, `2,000` edges) pass with `pnpm run verify:fast` green.
+- **Handoff Notes:** _None yet._
+
+## T4: Shared Lazy 3D Runtime (`RenderRuntime`, `RenderScheduler`, `ResourceRegistry`)
+
+- **Status:** `pending`
+- **Scope:** `src/renderer/runtime/`, `tests/renderer/runtime/`.
+- **Covers:** R4, AC4
+- **Done When:** `src/renderer/runtime/` delivers concrete `three`-typed `types.ts` (zero `unknown` handles, zero `as` casts), idempotent LIFO `ResourceRegistry`, demand-driven `0 fps` idle `RenderScheduler` (`visibilitychange` guard), `QualityTier` detection, and `createRenderRuntime` (WebGL2 `getContext('webgl2')` pre-probe returning `{ ok: false, reason: 'webgl-unavailable' }` with zero `console.error`, single `WebGLRenderer` reuse with optional `rendererFactory` test seam, `SceneModule` attach/detach/pause, `webglcontextlost`/`restored`); Vitest `jsdom` tests verify zero-error unavailable probe, single context reuse, `0 fps` idle stop, and zero resource leaks with `pnpm run verify:fast` green.
+- **Handoff Notes:** _None yet._
+
+## T5: Shared Border Decoder, `GlobeScene` Host & Base Earth Overlays
+
+- **Status:** `pending`
+- **Scope:** `src/renderer/shared/`, `src/renderer/globe/types.ts`, `src/renderer/globe/layersConfig.ts`, `src/renderer/globe/overlayRegistry.ts`, `src/renderer/globe/globeScene.ts`, `src/renderer/globe/overlays/terrainOverlay.ts`, `src/renderer/globe/overlays/atmosphereOverlay.ts`, `src/renderer/globe/overlays/bordersOverlay.ts`, `tests/renderer/shared/`, `tests/renderer/globe/globeScene.test.ts`, `tests/renderer/globe/baseOverlays.test.ts`.
+- **Covers:** R5, AC5
+- **Done When:** `src/renderer/shared/worldBorders.ts` validates `world-atlas/countries-110m.json` with zero `as` casts and outputs antimeridian-safe 3D segments; `GlobeScene` implements `SceneModule` + `GlobeView` + `registerOverlay` with `< 6 px` click/drag detection, `'perspective'` `pickEntity`, and touch ghost-hover suppression; `TerrainOverlay` (behind `TerrainSource`), `AtmosphereOverlay`, and `BordersOverlay` mount/update/dispose cleanly; tests verify custom mock `GlobeOverlay` extensibility, zero antimeridian border streaks, and `pnpm run verify:fast` green.
+- **Handoff Notes:** _None yet._
+
+## T6: GPU-Instanced Network Overlays (Airports, Routes, OD Chords, Catchments)
+
+- **Status:** `pending`
+- **Scope:** `src/renderer/globe/overlays/airportsOverlay.ts`, `src/renderer/globe/overlays/routesOverlay.ts`, `src/renderer/globe/overlays/odDemandOverlay.ts`, `src/renderer/globe/overlays/catchmentsOverlay.ts`, `src/renderer/globe/globeScene.ts`, `tests/renderer/globe/dataOverlays.test.ts`.
+- **Covers:** R5, AC5
+- **Done When:** `AirportsOverlay` (`InstancedMesh` pins + selection/catchment halo at `1.0080 R`), `RoutesOverlay` (`InstancedBufferGeometry` camera-facing slerp ribbon shader using exact R2 antipodal-safe math and `1.0065 R -> 1.0900 R` band, `instanceCount` compaction, cabin-aware filtering, zero `uTime`/moving bubbles, `0`-route safe), `OdDemandOverlay`, and `CatchmentsOverlay` are registered in `GlobeScene`; unit tests verify buffer packing, `0`-route safety, cabin-filter updates, and `pnpm run verify:fast` passes.
+- **Handoff Notes:** _None yet._
+
+## T7: Scoped Zero-`three` `Canvas2DGlobe` Fallback Renderer
+
+- **Status:** `pending`
+- **Scope:** `src/renderer/fallback/`, `tests/renderer/fallback/`.
+- **Covers:** R5, AC6
+- **Done When:** `src/renderer/fallback/canvas2dGlobe.ts` (zero `three` imports) implements `GlobeView` (`engineKind: 'canvas2d'`) reusing `src/renderer/math/*` (`'orthographic'` projection + `pickEntity`), `src/renderer/shared/worldBorders.ts`, and `GlobeViewModel` with ocean sphere, coastlines, airport pins, flat low-profile slerp arcs, OD chords, catchment spokes, drag/zoom, picking, and demand-driven `0 fps` idle RAF stop; `jsdom` mocked-canvas tests verify `GlobeView` parity, picking, idle stop, clean disposal, and `pnpm run verify:fast` passes.
+- **Handoff Notes:** _None yet._
+
+## T8: Three-Region Read-Only SolidJS HUD, Lazy `GlobeViewport` & UI Tests
+
+- **Status:** `pending`
+- **Scope:** `src/ui/`, `src/index.css`, `tests/ui/`.
+- **Covers:** R7, AC1, AC7
+- **Done When:** `src/ui/` replaces the "COMING SOON" screen with the three-region read-only Globe HUD (`TopBar` with `<h1>AirlineManager</h1>`, live `Revenue`/`Pax`/`Current Turn` + `data-preview="true"` baselines + `Next Turn`; dynamic `OverlaysRail`; `BottomDock` outside `<footer>` with 6 preview drawers + `AttributionPopover`; exclusive `getBuildStamp()` `<footer>` matching `e2e/smoke.spec.ts`; contextual `InspectorDrawer` with pure airside hub notice, per-cabin slices, `RegionAirlineSnapshot` rows, and hidden-by-filter notice; calm `StatusBanner`; LIFO `Escape`; and lazy `GlobeViewport` falling back cleanly from `GlobeScene` to `Canvas2DGlobe` with chunk-retry UI); SolidJS tests (`tests/ui/`) verify all HUD states, `{ ok: false }` turn preservation, and zero direct `three` imports, with `pnpm run verify:fast` (including two-gate `check:size`) green.
+- **Handoff Notes:** _None yet._
+
+## T9: Playwright E2E Verification & Full Pipeline Gate
+
+- **Status:** `pending`
+- **Scope:** `e2e/landing.spec.ts`, `e2e/globe.spec.ts`.
+- **Covers:** R8, AC7, AC8
+- **Done When:** `e2e/landing.spec.ts` verifies the live Globe HUD on desktop (`1280x800`) and mobile (`375x667`) with `<h1>AirlineManager</h1>`, anchored `BUILD_STAMP_PATTERN` exclusively inside `<footer>`, zero horizontal overflow, zero console/page/HTTP errors, and zero third-party requests; `e2e/globe.spec.ts` verifies live KPI updates on `Next Turn`, overlay toggles, preview drawer, attribution popover, LIFO `Escape`, forced no-WebGL `canvas2d` fallback with zero `console.error` and calm `StatusBanner`, and idle `0 fps` settlement; full `pnpm run verify` exits `0`.
+- **Handoff Notes:** _None yet._
