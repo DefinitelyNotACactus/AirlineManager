@@ -20,11 +20,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T3: Pure `DemandSnapshot` ViewModel Adapter & Curated `2026-12` World Snapshot
 
-- **Status:** `pending`
-- **Scope:** `src/renderer/viewModel.ts`, `src/data/`, `tests/renderer/viewModel.test.ts`, `tests/data/`.
+- **Status:** `done`
+- **Scope:** `src/renderer/viewModel.ts`, `src/renderer/math/picking.ts`, `src/data/`, `tests/renderer/viewModel.test.ts`, `tests/data/`.
 - **Covers:** R3, R6, R8, AC3
 - **Done When:** `src/renderer/viewModel.ts` implements `buildGlobeViewModel` (canonical `compareUtf16` sorting, bidirectional airport throughput, pure airside hubs, N:1 `flightCabins` grouping with `cabinMask` and `CabinSliceVM`, parallel `laneRank` fanning, undirected top-25 OD chord aggregation, coincident-endpoint warning suppression, and player live KPIs) at `>= 90%` per-file coverage; `src/data/` delivers curated `2026-12` `worldSnapshot.ts` (multi-airport catchments, pure airside hub, all 4 cabins, `LAX <-> HND` and `SYD <-> LAX` antimeridian corridors, 6 fictional airlines, non-cumulative `advanceWorldMonth`) and `attribution.ts`; permutation-invariance tests, 12-turn `resolveDemandTurn` validation, and the `< 16 ms` synthetic scale test (`120` regions, `250` airports, `2,000` edges) pass with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `src/renderer/viewModel.ts` (`buildGlobeViewModel`, `resolveRouteSlice`, `isRouteVisible`, `filterVisibleRoutes`, `getSelectedAirportOdChords`, `CABIN_BIT_MASK`, deterministic sorted float accumulation, opposite-direction `laneRank`), optimized `src/renderer/math/picking.ts` to scalar math (~2.4 ms under coverage, `< 16 ms` combined scale check), and added curated `2026-12` `src/data/worldSnapshot.ts` (23 regions, 31 airports incl. pure hub `DOH`, 6 airlines, 112 edges, `advanceWorldMonth`, `formatTurnLabel`) + `src/data/attribution.ts`.
 
 ## T4: Shared Lazy 3D Runtime (`RenderRuntime`, `RenderScheduler`, `ResourceRegistry`)
 

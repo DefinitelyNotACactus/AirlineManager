@@ -1,0 +1,1036 @@
+import { describe, expect, it } from 'vitest';
+import {
+  resolveDemandTurn,
+  type AirportNode,
+  type DemandDiagnostics,
+  type DemandSnapshot,
+  type FlightCabinSnapshot,
+  type FlightEdge,
+  type GroundBridge,
+  type OdMarketSnapshot,
+  type RegionAirlineSnapshot,
+  type RegionNode,
+} from '@/engine';
+import { WORLD_SNAPSHOT, advanceWorldMonth } from '@/data/worldSnapshot';
+import {
+  ROUTE_COLOR_HIGH_LOAD_HEX,
+  ROUTE_COLOR_NORMAL_HEX,
+  ROUTE_COLOR_SPILL_HEX,
+} from '@/renderer/math/colors';
+import {
+  computeCameraBasis,
+  isPerspectivePointVisible,
+  projectPoint,
+} from '@/renderer/math/cameraMath';
+import { pickEntity } from '@/renderer/math/picking';
+import {
+  computeArcFrame,
+  evaluateGreatCirclePoint,
+  latLonToUnitVec3,
+  lengthVec3,
+} from '@/renderer/math/spherical';
+import {
+  CAMERA_PRESET_GLOBAL,
+  ROUTE_BASE_RADIUS,
+  ROUTE_MAX_ARCH_HEIGHT,
+  type GlobeFilters,
+  type WorldSnapshot,
+} from '@/renderer/types';
+import {
+  CABIN_BIT_MASK,
+  MAX_GLOBAL_OD_CHORDS,
+  MAX_REGION_OD_CHORDS,
+  buildGlobeViewModel,
+  filterVisibleRoutes,
+  getSelectedAirportOdChords,
+  isRouteVisible,
+  resolveRouteSlice,
+} from '@/renderer/viewModel';
+
+const EMPTY_DIAGNOSTICS: DemandDiagnostics = {
+  totalSystemPotentialDemand: 0,
+  reachablePotentialDemand: 0,
+  evaluatedOdPairs: 0,
+  reachablePaths: 0,
+  candidateItineraries: 0,
+  iterationsRun: 0,
+  residualSpill: 0,
+  totalBoardedTrips: 0,
+  totalDoNotFlyDemand: 0,
+};
+
+function makeEmptySnapshot(): DemandSnapshot {
+  return {
+    flightCabins: [],
+    odMarkets: [],
+    regionAirlines: [],
+    diagnostics: EMPTY_DIAGNOSTICS,
+  };
+}
+
+function makeFixtureWorld(): WorldSnapshot {
+  const regions: readonly RegionNode[] = [
+    {
+      id: 'reg-b',
+      lat: 40.71,
+      lon: -74.01,
+      population: 10_000_000,
+      gdpPerCapita: 60_000,
+      tourismAppeal: 0.8,
+      businessIndex: 0.9,
+      seasonalityFactor: 1,
+    },
+    {
+      id: 'reg-a',
+      lat: -23.55,
+      lon: -46.63,
+      population: 15_000_000,
+      gdpPerCapita: 25_000,
+      tourismAppeal: 0.6,
+      businessIndex: 0.8,
+      seasonalityFactor: 1,
+    },
+    {
+      id: 'reg-c',
+      lat: 51.51,
+      lon: -0.13,
+      population: 12_000_000,
+      gdpPerCapita: 55_000,
+      tourismAppeal: 0.85,
+      businessIndex: 0.92,
+      seasonalityFactor: 1,
+    },
+  ];
+
+  const airports: readonly AirportNode[] = [
+    {
+      id: 'BBB',
+      lat: 40.64,
+      lon: -73.78,
+      active: true,
+      minConnectionMinutes: 60,
+      transferFrictionMinutes: 20,
+    },
+    {
+      id: 'HUB',
+      lat: 25.27,
+      lon: 51.61,
+      active: true,
+      minConnectionMinutes: 45,
+      transferFrictionMinutes: 12,
+    },
+    {
+      id: 'OFF',
+      lat: 10,
+      lon: 10,
+      active: false,
+      minConnectionMinutes: 45,
+      transferFrictionMinutes: 12,
+    },
+    {
+      id: 'AAA',
+      lat: -23.43,
+      lon: -46.47,
+      active: true,
+      minConnectionMinutes: 60,
+      transferFrictionMinutes: 20,
+    },
+    {
+      id: 'COI',
+      lat: -23.43,
+      lon: -46.47,
+      active: true,
+      minConnectionMinutes: 45,
+      transferFrictionMinutes: 15,
+    },
+    {
+      id: 'CCC',
+      lat: 51.47,
+      lon: -0.45,
+      active: true,
+      minConnectionMinutes: 60,
+      transferFrictionMinutes: 20,
+    },
+  ];
+
+  const groundBridges: readonly GroundBridge[] = [
+    { regionId: 'reg-b', airportId: 'BBB', travelMinutes: 40, transitCost: 20 },
+    { regionId: 'reg-a', airportId: 'AAA', travelMinutes: 45, transitCost: 14 },
+    { regionId: 'reg-c', airportId: 'CCC', travelMinutes: 35, transitCost: 22 },
+    { regionId: 'reg-a', airportId: 'AAA', travelMinutes: 45, transitCost: 14 },
+    { regionId: 'reg-a', airportId: 'OFF', travelMinutes: 20, transitCost: 5 },
+    { regionId: 'missing-reg', airportId: 'AAA', travelMinutes: 20, transitCost: 5 },
+  ];
+
+  const flightEdges: readonly FlightEdge[] = [
+    {
+      id: 'r-ba',
+      airlineId: 'air-2',
+      originAirportId: 'BBB',
+      destinationAirportId: 'AAA',
+      frequencyPerTurn: 20,
+      flightMinutes: 580,
+      reliability: 0.92,
+      groundQuality: 0.8,
+      cabins: [
+        { cabin: 'economy', seatsOffered: 200, fare: 400, quality: 0.6 },
+        { cabin: 'business', seatsOffered: 40, fare: 1_800, quality: 0.85 },
+      ],
+    },
+    {
+      id: 'r-ab',
+      airlineId: 'air-1',
+      originAirportId: 'AAA',
+      destinationAirportId: 'BBB',
+      frequencyPerTurn: 20,
+      flightMinutes: 585,
+      reliability: 0.93,
+      groundQuality: 0.82,
+      cabins: [
+        { cabin: 'economy', seatsOffered: 100, fare: 450, quality: 0.65 },
+        { cabin: 'business', seatsOffered: 20, fare: 2_000, quality: 0.88 },
+      ],
+    },
+    {
+      id: 'r-hub',
+      airlineId: 'air-1',
+      originAirportId: 'AAA',
+      destinationAirportId: 'HUB',
+      frequencyPerTurn: 10,
+      flightMinutes: 890,
+      reliability: 0.92,
+      groundQuality: 0.85,
+      cabins: [{ cabin: 'economy', seatsOffered: 100, fare: 700, quality: 0.7 }],
+    },
+    {
+      id: 'r-coincident',
+      airlineId: 'air-1',
+      originAirportId: 'AAA',
+      destinationAirportId: 'COI',
+      frequencyPerTurn: 5,
+      flightMinutes: 30,
+      reliability: 0.9,
+      groundQuality: 0.7,
+      cabins: [{ cabin: 'economy', seatsOffered: 50, fare: 100, quality: 0.6 }],
+    },
+    {
+      id: 'r-off',
+      airlineId: 'air-1',
+      originAirportId: 'AAA',
+      destinationAirportId: 'OFF',
+      frequencyPerTurn: 5,
+      flightMinutes: 120,
+      reliability: 0.9,
+      groundQuality: 0.7,
+      cabins: [{ cabin: 'economy', seatsOffered: 50, fare: 200, quality: 0.6 }],
+    },
+    {
+      id: 'r-empty',
+      airlineId: 'air-3',
+      originAirportId: 'BBB',
+      destinationAirportId: 'CCC',
+      frequencyPerTurn: 10,
+      flightMinutes: 420,
+      reliability: 0.9,
+      groundQuality: 0.8,
+      cabins: [{ cabin: 'first', seatsOffered: 10, fare: 4_000, quality: 0.95 }],
+    },
+  ];
+
+  return {
+    asOf: '2026-12',
+    startYear: 2026,
+    startMonthIndex: 11,
+    playerAirlineId: 'air-1',
+    demandInput: {
+      regions,
+      airports,
+      groundBridges,
+      flightEdges,
+    },
+    airportsMeta: {
+      AAA: { id: 'AAA', name: 'Alpha', city: 'Alpha City', countryCode: 'BR' },
+      BBB: { id: 'BBB', name: 'Beta', city: 'Beta City', countryCode: 'US' },
+      HUB: { id: 'HUB', name: 'Airside Hub', city: 'Hub City', countryCode: 'QA' },
+    },
+    regionsMeta: {
+      'reg-a': { id: 'reg-a', name: 'Region A', countryCode: 'BR' },
+      'reg-b': { id: 'reg-b', name: 'Region B', countryCode: 'US' },
+      'reg-c': { id: 'reg-c', name: 'Region C', countryCode: 'GB' },
+    },
+    airlinesMeta: {
+      'air-1': { id: 'air-1', name: 'Meridian Test', iataCode: 'MT', colorHex: 0x38bdf8 },
+      'air-2': { id: 'air-2', name: 'Beta Air', iataCode: 'BA', colorHex: 0xfbbf24 },
+    },
+    previewBaseline: {
+      cash: 1,
+      profitLoss: 2,
+      debt: 3,
+      cargoTons: 4,
+    },
+  };
+}
+
+function makeFixtureSnapshot(): DemandSnapshot {
+  const flightCabins: readonly FlightCabinSnapshot[] = [
+    {
+      flightEdgeId: 'r-ab',
+      airlineId: 'air-1',
+      originAirportId: 'AAA',
+      destinationAirportId: 'BBB',
+      cabin: 'business',
+      seatsOffered: 20,
+      passengersBoarded: 16,
+      localPassengers: 12,
+      connectingPassengers: 4,
+      roundTripPassengers: 14,
+      oneWayPassengers: 2,
+      passengersBySegment: { budget: 0, leisure: 2, business: 10, first: 4 },
+      loadFactor: 0.8,
+      revenue: 32_000,
+      spilledDemand: 0,
+    },
+    {
+      flightEdgeId: 'r-ab',
+      airlineId: 'air-1',
+      originAirportId: 'AAA',
+      destinationAirportId: 'BBB',
+      cabin: 'economy',
+      seatsOffered: 100,
+      passengersBoarded: 100,
+      localPassengers: 70,
+      connectingPassengers: 30,
+      roundTripPassengers: 80,
+      oneWayPassengers: 20,
+      passengersBySegment: { budget: 50, leisure: 40, business: 10, first: 0 },
+      loadFactor: 1.0,
+      revenue: 45_000,
+      spilledDemand: 18,
+    },
+    {
+      flightEdgeId: 'r-ba',
+      airlineId: 'air-2',
+      originAirportId: 'BBB',
+      destinationAirportId: 'AAA',
+      cabin: 'economy',
+      seatsOffered: 200,
+      passengersBoarded: 100,
+      localPassengers: 80,
+      connectingPassengers: 20,
+      roundTripPassengers: 80,
+      oneWayPassengers: 20,
+      passengersBySegment: { budget: 40, leisure: 50, business: 10, first: 0 },
+      loadFactor: 0.5,
+      revenue: 40_000,
+      spilledDemand: 0,
+    },
+    {
+      flightEdgeId: 'r-hub',
+      airlineId: 'air-1',
+      originAirportId: 'AAA',
+      destinationAirportId: 'HUB',
+      cabin: 'economy',
+      seatsOffered: 100,
+      passengersBoarded: 80,
+      localPassengers: 0,
+      connectingPassengers: 80,
+      roundTripPassengers: 60,
+      oneWayPassengers: 20,
+      passengersBySegment: { budget: 20, leisure: 40, business: 20, first: 0 },
+      loadFactor: 0.8,
+      revenue: 56_000,
+      spilledDemand: 0,
+    },
+  ];
+
+  const odMarkets: readonly OdMarketSnapshot[] = [
+    {
+      originRegionId: 'reg-b',
+      destinationRegionId: 'reg-a',
+      distanceKm: 7_680,
+      potentialDemand: 400,
+      boardedDemand: 180,
+      doNotFlyDemand: 220,
+      spilledDemand: 10,
+      directShare: 0.8,
+      connectingShare: 0.2,
+      bySegment: {
+        budget: { potentialDemand: 100, boardedDemand: 45, doNotFlyDemand: 55, spilledDemand: 2 },
+        leisure: { potentialDemand: 150, boardedDemand: 70, doNotFlyDemand: 80, spilledDemand: 4 },
+        business: { potentialDemand: 100, boardedDemand: 45, doNotFlyDemand: 55, spilledDemand: 3 },
+        first: { potentialDemand: 50, boardedDemand: 20, doNotFlyDemand: 30, spilledDemand: 1 },
+      },
+      airlineShares: [{ airlineId: 'air-2', boardedDemand: 180, marketShare: 1 }],
+    },
+    {
+      originRegionId: 'reg-a',
+      destinationRegionId: 'reg-b',
+      distanceKm: 7_680,
+      potentialDemand: 500,
+      boardedDemand: 220,
+      doNotFlyDemand: 280,
+      spilledDemand: 8,
+      directShare: 0.85,
+      connectingShare: 0.15,
+      bySegment: {
+        budget: { potentialDemand: 120, boardedDemand: 55, doNotFlyDemand: 65, spilledDemand: 2 },
+        leisure: { potentialDemand: 180, boardedDemand: 80, doNotFlyDemand: 100, spilledDemand: 3 },
+        business: { potentialDemand: 140, boardedDemand: 60, doNotFlyDemand: 80, spilledDemand: 2 },
+        first: { potentialDemand: 60, boardedDemand: 25, doNotFlyDemand: 35, spilledDemand: 1 },
+      },
+      airlineShares: [{ airlineId: 'air-1', boardedDemand: 220, marketShare: 1 }],
+    },
+    {
+      originRegionId: 'reg-a',
+      destinationRegionId: 'unknown-region',
+      distanceKm: 1_000,
+      potentialDemand: 999,
+      boardedDemand: 0,
+      doNotFlyDemand: 999,
+      spilledDemand: 0,
+      directShare: 0,
+      connectingShare: 0,
+      bySegment: {
+        budget: { potentialDemand: 999, boardedDemand: 0, doNotFlyDemand: 999, spilledDemand: 0 },
+        leisure: { potentialDemand: 0, boardedDemand: 0, doNotFlyDemand: 0, spilledDemand: 0 },
+        business: { potentialDemand: 0, boardedDemand: 0, doNotFlyDemand: 0, spilledDemand: 0 },
+        first: { potentialDemand: 0, boardedDemand: 0, doNotFlyDemand: 0, spilledDemand: 0 },
+      },
+      airlineShares: [],
+    },
+  ];
+
+  const regionAirlines: readonly RegionAirlineSnapshot[] = [
+    {
+      regionId: 'reg-a',
+      airlineId: 'air-2',
+      originPassengersBoarded: 50,
+      marketShare: 0.25,
+      awareness: 0.6,
+      reputation: 0.7,
+      ffpLockIn: 0.2,
+    },
+    {
+      regionId: 'reg-a',
+      airlineId: 'air-1',
+      originPassengersBoarded: 150,
+      marketShare: 0.75,
+      awareness: 0.9,
+      reputation: 0.85,
+      ffpLockIn: 0.5,
+    },
+  ];
+
+  return {
+    flightCabins,
+    odMarkets,
+    regionAirlines,
+    diagnostics: EMPTY_DIAGNOSTICS,
+  };
+}
+
+function rotateArray<T>(items: readonly T[], offset: number): readonly T[] {
+  if (items.length === 0) {
+    return [];
+  }
+  const shift = ((offset % items.length) + items.length) % items.length;
+  return [...items.slice(shift), ...items.slice(0, shift)];
+}
+
+describe('buildGlobeViewModel', () => {
+  it('excludes inactive airports, detects pure airside hubs, and computes bidirectional throughput', () => {
+    const vm = buildGlobeViewModel(makeFixtureWorld(), makeFixtureSnapshot(), 1);
+
+    expect(vm.airports.map((a) => a.id)).toEqual(['AAA', 'BBB', 'CCC', 'COI', 'HUB']);
+    expect(vm.airportsById['OFF']).toBeUndefined();
+
+    const hub = vm.airportsById['HUB'];
+    expect(hub?.isPureAirsideHub).toBe(true);
+    expect(hub?.regionIds).toEqual([]);
+    expect(hub?.boardedTotal).toBe(80);
+    expect(hub?.spilledTotal).toBe(0);
+    expect(hub?.name).toBe('Airside Hub');
+
+    const aaa = vm.airportsById['AAA'];
+    expect(aaa?.isPureAirsideHub).toBe(false);
+    expect(aaa?.regionIds).toEqual(['reg-a']);
+    expect(aaa?.boardedTotal).toBe(16 + 100 + 100 + 80);
+    expect(aaa?.spilledTotal).toBe(18);
+    expect(aaa?.routeCount).toBe(3);
+    expect(aaa?.airlineIds).toEqual(['air-1', 'air-2']);
+
+    const ccc = vm.airportsById['CCC'];
+    expect(ccc?.name).toBe('CCC');
+    expect(ccc?.countryCode).toBe('');
+  });
+
+  it('groups flightCabins N:1 onto routes with cabinMask, per-cabin slices, and zero-seat fallback', () => {
+    const vm = buildGlobeViewModel(makeFixtureWorld(), makeFixtureSnapshot(), 3);
+
+    expect(vm.turnNumber).toBe(3);
+    const ab = vm.routesById['r-ab'];
+    expect(ab).toBeDefined();
+    if (ab === undefined) {
+      return;
+    }
+    expect(ab.cabinMask).toBe(CABIN_BIT_MASK.economy | CABIN_BIT_MASK.business);
+    expect(ab.seatsOffered).toBe(120);
+    expect(ab.passengersBoarded).toBe(116);
+    expect(ab.revenue).toBe(77_000);
+    expect(ab.spilledDemand).toBe(18);
+    expect(ab.colorHex).toBe(ROUTE_COLOR_SPILL_HEX);
+    expect(ab.apexRadius).toBeLessThanOrEqual(ROUTE_BASE_RADIUS + ROUTE_MAX_ARCH_HEIGHT + 1e-12);
+    expect(ab.cabins.economy?.colorHex).toBe(ROUTE_COLOR_SPILL_HEX);
+    expect(ab.cabins.business?.colorHex).toBe(ROUTE_COLOR_HIGH_LOAD_HEX);
+    expect(ab.cabins.first).toBeUndefined();
+
+    const ba = vm.routesById['r-ba'];
+    expect(ba?.colorHex).toBe(ROUTE_COLOR_NORMAL_HEX);
+
+    const emptyRoute = vm.routesById['r-empty'];
+    expect(emptyRoute?.seatsOffered).toBe(0);
+    expect(emptyRoute?.loadFactor).toBe(0);
+    expect(emptyRoute?.cabinMask).toBe(0);
+    expect(emptyRoute?.airlineName).toBe('air-3');
+    expect(vm.airlinesById['air-3']?.iataCode).toBe('AI');
+
+    expect(vm.playerBoardedTotal).toBe(16 + 100 + 80);
+    expect(vm.playerRevenueTotal).toBe(32_000 + 45_000 + 56_000);
+    expect(vm.playerSpilledTotal).toBe(18);
+  });
+
+  it('fans opposite-direction parallel routes cleanly onto opposite sides of the great circle', () => {
+    const vm = buildGlobeViewModel(makeFixtureWorld(), makeFixtureSnapshot(), 1);
+    const ab = vm.routesById['r-ab'];
+    const ba = vm.routesById['r-ba'];
+    expect(ab).toBeDefined();
+    expect(ba).toBeDefined();
+    if (ab === undefined || ba === undefined) {
+      return;
+    }
+
+    const frameAB = computeArcFrame(ab.startUnit, ab.endUnit);
+    const frameBA = computeArcFrame(ba.startUnit, ba.endUnit);
+    expect(frameAB).not.toBeNull();
+    expect(frameBA).not.toBeNull();
+    if (frameAB === null || frameBA === null) {
+      return;
+    }
+
+    const midAB = evaluateGreatCirclePoint(frameAB, ab.startUnit, ab.endUnit, 0.5, ab.laneRank);
+    const midBA = evaluateGreatCirclePoint(frameBA, ba.startUnit, ba.endUnit, 0.5, ba.laneRank);
+    const separation = lengthVec3({
+      x: midAB.x - midBA.x,
+      y: midAB.y - midBA.y,
+      z: midAB.z - midBA.z,
+    });
+    expect(separation).toBeGreaterThan(0.008);
+  });
+
+  it('suppresses coincident-endpoint routes and records a calm warning', () => {
+    const vm = buildGlobeViewModel(makeFixtureWorld(), makeFixtureSnapshot(), 1);
+    expect(vm.routesById['r-coincident']).toBeUndefined();
+    expect(vm.routesById['r-off']).toBeUndefined();
+    expect(vm.warnings).toHaveLength(1);
+    expect(vm.warnings[0]).toContain('r-coincident');
+  });
+
+  it('aggregates symmetric OD chords undirected and sorts region airlines deterministically', () => {
+    const vm = buildGlobeViewModel(makeFixtureWorld(), makeFixtureSnapshot(), 1);
+    expect(vm.odChords).toHaveLength(1);
+    expect(vm.odChords[0]?.id).toBe('reg-a|reg-b');
+    expect(vm.odChords[0]?.potentialDemand).toBe(900);
+    expect(vm.odChords[0]?.boardedDemand).toBe(400);
+    expect(vm.odChords[0]?.spilledDemand).toBe(18);
+    expect(vm.odChords[0]?.doNotFlyDemand).toBe(500);
+
+    expect(vm.regionsById['reg-a']?.airlines.map((entry) => entry.airlineId)).toEqual([
+      'air-1',
+      'air-2',
+    ]);
+    expect(vm.regionsById['reg-a']?.airportIds).toEqual(['AAA']);
+    expect(vm.bridges.map((b) => b.id)).toEqual(['reg-a|AAA', 'reg-b|BBB', 'reg-c|CCC']);
+  });
+
+  it('is strictly permutation-invariant across shuffled inputs', () => {
+    const baseWorld = makeFixtureWorld();
+    const baseSnapshot = makeFixtureSnapshot();
+    const baseline = JSON.stringify(buildGlobeViewModel(baseWorld, baseSnapshot, 1));
+
+    const shuffledWorld: WorldSnapshot = {
+      ...baseWorld,
+      demandInput: {
+        ...baseWorld.demandInput,
+        regions: [...baseWorld.demandInput.regions].reverse(),
+        airports: rotateArray(baseWorld.demandInput.airports, 2),
+        groundBridges: [...baseWorld.demandInput.groundBridges].reverse(),
+        flightEdges: rotateArray(baseWorld.demandInput.flightEdges, 3),
+      },
+    };
+    const shuffledSnapshot: DemandSnapshot = {
+      ...baseSnapshot,
+      flightCabins: [...baseSnapshot.flightCabins].reverse(),
+      odMarkets: [...baseSnapshot.odMarkets].reverse(),
+      regionAirlines: [...baseSnapshot.regionAirlines].reverse(),
+    };
+
+    expect(JSON.stringify(buildGlobeViewModel(shuffledWorld, shuffledSnapshot, 1))).toBe(baseline);
+  });
+
+  it('supports route filtering, cabin slice resolution, and zero-route worlds', () => {
+    const vm = buildGlobeViewModel(makeFixtureWorld(), makeFixtureSnapshot(), 1);
+    const ab = vm.routesById['r-ab'];
+    expect(ab).toBeDefined();
+    if (ab === undefined) {
+      return;
+    }
+
+    expect(resolveRouteSlice(ab, 'ALL')?.passengersBoarded).toBe(116);
+    expect(resolveRouteSlice(ab, 'business')?.passengersBoarded).toBe(16);
+    expect(resolveRouteSlice(ab, 'first')).toBeNull();
+
+    const businessSpillFilters: GlobeFilters = {
+      airlineId: 'air-1',
+      cabinClass: 'business',
+      spillOnly: true,
+      terrainPreset: 'earth',
+    };
+    expect(isRouteVisible(ab, businessSpillFilters)).toBe(false);
+
+    const economySpillFilters: GlobeFilters = {
+      airlineId: 'air-1',
+      cabinClass: 'economy',
+      spillOnly: true,
+      terrainPreset: 'earth',
+    };
+    expect(filterVisibleRoutes(vm.routes, economySpillFilters).map((r) => r.id)).toEqual(['r-ab']);
+    expect(
+      filterVisibleRoutes(vm.routes, {
+        airlineId: 'air-2',
+        cabinClass: 'ALL',
+        spillOnly: false,
+        terrainPreset: 'slate',
+      }).map((r) => r.id),
+    ).toEqual(['r-ba']);
+    expect(getSelectedAirportOdChords(vm, 'HUB')).toEqual([]);
+    expect(getSelectedAirportOdChords(vm, 'AAA').map((c) => c.id)).toEqual(['reg-a|reg-b']);
+    expect(getSelectedAirportOdChords(vm, 'MISSING')).toEqual([]);
+
+    const dualBridgeWorld: WorldSnapshot = {
+      ...makeFixtureWorld(),
+      demandInput: {
+        ...makeFixtureWorld().demandInput,
+        groundBridges: [
+          ...makeFixtureWorld().demandInput.groundBridges,
+          { regionId: 'reg-b', airportId: 'AAA', travelMinutes: 60, transitCost: 25 },
+        ],
+      },
+    };
+    const dualVm = buildGlobeViewModel(dualBridgeWorld, makeFixtureSnapshot(), 1);
+    expect(getSelectedAirportOdChords(dualVm, 'AAA').map((c) => c.id)).toEqual(['reg-a|reg-b']);
+
+    const polarStart = { x: 0, y: 1, z: 0 };
+    const polarEnd = { x: 0, y: -1, z: 0 };
+    const polarHit = pickEntity({
+      projectionMode: 'perspective',
+      camera: { lat: 0, lon: 0, zoom: 1 },
+      viewport: { width: 1280, height: 800 },
+      pointerX: 640,
+      pointerY: 400,
+      pointerKind: 'mouse',
+      airports: [],
+      routes: [
+        { id: 'POLAR', startUnit: polarStart, endUnit: polarEnd, laneRank: 0.5 },
+        { id: 'POLAR_Z', startUnit: polarStart, endUnit: polarEnd, laneRank: 0.5 },
+        { id: 'COINC', startUnit: polarStart, endUnit: polarStart, laneRank: 0 },
+        {
+          id: 'BACK',
+          startUnit: { x: -0.9, y: 0, z: 0.43588989 },
+          endUnit: { x: -0.9, y: 0, z: -0.43588989 },
+          laneRank: 0,
+        },
+      ],
+    });
+    expect(polarHit?.type).toBe('route');
+    expect(polarHit?.id).toBe('POLAR');
+    expect(
+      pickEntity({
+        projectionMode: 'perspective',
+        camera: { lat: 0, lon: 0, zoom: 1 },
+        viewport: { width: 1280, height: 800 },
+        pointerX: 640,
+        pointerY: 400,
+        pointerKind: 'mouse',
+        airports: [],
+        routes: [
+          {
+            id: 'BACK',
+            startUnit: { x: -0.9, y: 0, z: 0.43588989 },
+            endUnit: { x: -0.9, y: 0, z: -0.43588989 },
+            laneRank: 0,
+          },
+        ],
+      }),
+    ).toBeNull();
+
+    const emptyWorld: WorldSnapshot = {
+      ...makeFixtureWorld(),
+      demandInput: { regions: [], airports: [], groundBridges: [], flightEdges: [] },
+    };
+    const emptyVm = buildGlobeViewModel(emptyWorld, makeEmptySnapshot(), 1);
+    expect(emptyVm.routes).toEqual([]);
+    expect(emptyVm.odChords).toEqual([]);
+    expect(emptyVm.warnings).toEqual([]);
+  });
+
+  it('caps global OD chords to 25 and per-region OD chords to 12', () => {
+    const regions: RegionNode[] = [];
+    const regionsMeta: Record<string, { id: string; name: string; countryCode: string }> = {};
+    for (let i = 0; i < 16; i += 1) {
+      const id = `r-${String(i).padStart(2, '0')}`;
+      regions.push({
+        id,
+        lat: -40 + i * 5,
+        lon: -120 + i * 15,
+        population: 5_000_000,
+        gdpPerCapita: 40_000,
+        tourismAppeal: 0.6,
+        businessIndex: 0.6,
+        seasonalityFactor: 1,
+      });
+      regionsMeta[id] = { id, name: id, countryCode: 'XX' };
+    }
+
+    const odMarkets: OdMarketSnapshot[] = [];
+    for (let i = 0; i < regions.length; i += 1) {
+      for (let j = i + 1; j < regions.length; j += 1) {
+        const origin = regions[i];
+        const dest = regions[j];
+        if (origin === undefined || dest === undefined) {
+          continue;
+        }
+        odMarkets.push({
+          originRegionId: origin.id,
+          destinationRegionId: dest.id,
+          distanceKm: 1_000,
+          potentialDemand: i === 0 ? 1_000 - j : 500 - i - j,
+          boardedDemand: 100,
+          doNotFlyDemand: 100,
+          spilledDemand: 0,
+          directShare: 1,
+          connectingShare: 0,
+          bySegment: {
+            budget: { potentialDemand: 0, boardedDemand: 0, doNotFlyDemand: 0, spilledDemand: 0 },
+            leisure: { potentialDemand: 0, boardedDemand: 0, doNotFlyDemand: 0, spilledDemand: 0 },
+            business: { potentialDemand: 0, boardedDemand: 0, doNotFlyDemand: 0, spilledDemand: 0 },
+            first: { potentialDemand: 0, boardedDemand: 0, doNotFlyDemand: 0, spilledDemand: 0 },
+          },
+          airlineShares: [],
+        });
+      }
+    }
+
+    const world: WorldSnapshot = {
+      ...makeFixtureWorld(),
+      demandInput: { regions, airports: [], groundBridges: [], flightEdges: [] },
+      regionsMeta,
+    };
+    const snapshot: DemandSnapshot = {
+      flightCabins: [],
+      odMarkets,
+      regionAirlines: [],
+      diagnostics: EMPTY_DIAGNOSTICS,
+    };
+
+    const vm = buildGlobeViewModel(world, snapshot, 1);
+    expect(vm.allOdChords).toHaveLength((16 * 15) / 2);
+    expect(vm.odChords).toHaveLength(MAX_GLOBAL_OD_CHORDS);
+    expect(vm.odChordsByRegion['r-00']).toHaveLength(MAX_REGION_OD_CHORDS);
+  });
+
+  it('builds a real ViewModel from WORLD_SNAPSHOT and resolves within 16ms at 120 regions / 250 airports / 2,000 edges', () => {
+    const turnResult = resolveDemandTurn(advanceWorldMonth(WORLD_SNAPSHOT, 1));
+    expect(turnResult.ok).toBe(true);
+    if (!turnResult.ok) {
+      return;
+    }
+    const liveVm = buildGlobeViewModel(WORLD_SNAPSHOT, turnResult.snapshot, 1);
+    expect(liveVm.airports.length).toBeGreaterThanOrEqual(28);
+    expect(liveVm.routes.length).toBeGreaterThanOrEqual(70);
+    expect(liveVm.playerRevenueTotal).toBeGreaterThan(0);
+
+    const regions: RegionNode[] = [];
+    const airports: AirportNode[] = [];
+    const groundBridges: GroundBridge[] = [];
+    const flightEdges: FlightEdge[] = [];
+    const flightCabins: FlightCabinSnapshot[] = [];
+
+    for (let i = 0; i < 120; i += 1) {
+      regions.push({
+        id: `syn-r-${String(i).padStart(3, '0')}`,
+        lat: -60 + (i % 12) * 10,
+        lon: -170 + Math.floor(i / 12) * 34,
+        population: 5_000_000,
+        gdpPerCapita: 40_000,
+        tourismAppeal: 0.6,
+        businessIndex: 0.6,
+        seasonalityFactor: 1,
+      });
+    }
+
+    for (let i = 0; i < 250; i += 1) {
+      const airportId = `A${String(i).padStart(3, '0')}`;
+      airports.push({
+        id: airportId,
+        lat: -60 + (i % 25) * 5,
+        lon: -175 + Math.floor(i / 25) * 35,
+        active: true,
+        minConnectionMinutes: 45,
+        transferFrictionMinutes: 15,
+      });
+      if (i < 240) {
+        groundBridges.push({
+          regionId: `syn-r-${String(i % 120).padStart(3, '0')}`,
+          airportId,
+          travelMinutes: 30,
+          transitCost: 12,
+        });
+      }
+    }
+
+    for (let i = 0; i < 2_000; i += 1) {
+      const originIdx = i % 250;
+      const destIdx = (originIdx + 1 + (Math.floor(i / 250) % 249)) % 250;
+      const originId = `A${String(originIdx).padStart(3, '0')}`;
+      const destId = `A${String(destIdx).padStart(3, '0')}`;
+      const edgeId = `e-${String(i).padStart(4, '0')}`;
+      flightEdges.push({
+        id: edgeId,
+        airlineId: 'air-1',
+        originAirportId: originId,
+        destinationAirportId: destId,
+        frequencyPerTurn: 10,
+        flightMinutes: 180,
+        reliability: 0.9,
+        groundQuality: 0.8,
+        cabins: [{ cabin: 'economy', seatsOffered: 1_000, fare: 250, quality: 0.7 }],
+      });
+      flightCabins.push({
+        flightEdgeId: edgeId,
+        airlineId: 'air-1',
+        originAirportId: originId,
+        destinationAirportId: destId,
+        cabin: 'economy',
+        seatsOffered: 1_000,
+        passengersBoarded: 820,
+        localPassengers: 700,
+        connectingPassengers: 120,
+        roundTripPassengers: 650,
+        oneWayPassengers: 170,
+        passengersBySegment: { budget: 300, leisure: 320, business: 180, first: 20 },
+        loadFactor: 0.82,
+        revenue: 205_000,
+        spilledDemand: 0,
+      });
+    }
+
+    const scaleWorld: WorldSnapshot = {
+      ...makeFixtureWorld(),
+      demandInput: { regions, airports, groundBridges, flightEdges },
+    };
+    const scaleSnapshot: DemandSnapshot = {
+      flightCabins,
+      odMarkets: [],
+      regionAirlines: [],
+      diagnostics: EMPTY_DIAGNOSTICS,
+    };
+
+    const warmed = buildGlobeViewModel(scaleWorld, scaleSnapshot, 1);
+    pickEntity({
+      projectionMode: 'perspective',
+      camera: CAMERA_PRESET_GLOBAL,
+      viewport: { width: 1280, height: 800 },
+      pointerX: 640,
+      pointerY: 400,
+      pointerKind: 'mouse',
+      airports: warmed.airports,
+      routes: warmed.routes,
+    });
+
+    const vmSamples: number[] = [];
+    const pickSamples: number[] = [];
+    let scaledVm = warmed;
+    for (let run = 0; run < 7; run += 1) {
+      const t0 = performance.now();
+      scaledVm = buildGlobeViewModel(scaleWorld, scaleSnapshot, 1);
+      const t1 = performance.now();
+      pickEntity({
+        projectionMode: 'perspective',
+        camera: CAMERA_PRESET_GLOBAL,
+        viewport: { width: 1280, height: 800 },
+        pointerX: 640,
+        pointerY: 400,
+        pointerKind: 'mouse',
+        airports: scaledVm.airports,
+        routes: scaledVm.routes,
+      });
+      const t2 = performance.now();
+      vmSamples.push(t1 - t0);
+      pickSamples.push(t2 - t1);
+    }
+    const min = (values: readonly number[]): number => Math.min(...values);
+    const minVmMs = min(vmSamples);
+    const minPickMs = min(pickSamples);
+    const elapsedMs = minVmMs + minPickMs;
+
+    expect(scaledVm.routes).toHaveLength(2_000);
+    expect(elapsedMs, `min vmMs=${minVmMs.toFixed(2)} pickMs=${minPickMs.toFixed(2)}`).toBeLessThan(
+      16,
+    );
+  });
+
+  it('does not pick perspective-occluded front-hemisphere routes behind the globe horizon', () => {
+    const camera = { lat: 0, lon: 0, zoom: 1.0 };
+    const viewport = { width: 1280, height: 800 };
+    const basis = computeCameraBasis(camera);
+    const startUnit = latLonToUnitVec3({ lat: -2, lon: -85 });
+    const endUnit = latLonToUnitVec3({ lat: 2, lon: -85 });
+    const frame = computeArcFrame(startUnit, endUnit);
+    expect(frame).not.toBeNull();
+    if (frame === null) {
+      return;
+    }
+
+    const midPoint = evaluateGreatCirclePoint(frame, startUnit, endUnit, 0.5, 0);
+    expect(midPoint.x).toBeGreaterThan(0);
+    expect(isPerspectivePointVisible(midPoint, basis.eye)).toBe(false);
+
+    const projected = projectPoint(midPoint, camera, viewport, 'perspective');
+    expect(projected.visible).toBe(false);
+
+    const hit = pickEntity({
+      projectionMode: 'perspective',
+      camera,
+      viewport,
+      pointerX: projected.x,
+      pointerY: projected.y,
+      pointerKind: 'mouse',
+      airports: [],
+      routes: [{ id: 'OCCLUDED_LIMB', startUnit, endUnit, laneRank: 0 }],
+    });
+    expect(hit).toBeNull();
+  });
+
+  it('preserves fast-path picking for long, antipodal, lane-offset, and close-up routes without false culls', () => {
+    const viewport = { width: 1280, height: 800 };
+    const cases: readonly {
+      readonly id: string;
+      readonly startUnit: { readonly x: number; readonly y: number; readonly z: number };
+      readonly endUnit: { readonly x: number; readonly y: number; readonly z: number };
+      readonly laneRank: number;
+      readonly camera: { readonly lat: number; readonly lon: number; readonly zoom: number };
+      readonly mode: 'perspective' | 'orthographic';
+      readonly sampleT: number;
+    }[] = [
+      {
+        id: 'LONG_150_PERSP',
+        startUnit: latLonToUnitVec3({ lat: 0, lon: -75 }),
+        endUnit: latLonToUnitVec3({ lat: 0, lon: 75 }),
+        laneRank: 3.5,
+        camera: { lat: 0, lon: 0, zoom: 1.0 },
+        mode: 'perspective',
+        sampleT: 0.5,
+      },
+      {
+        id: 'ZOOM4_OFFSET',
+        startUnit: latLonToUnitVec3({ lat: -25, lon: -25 }),
+        endUnit: latLonToUnitVec3({ lat: 25, lon: 25 }),
+        laneRank: -4.5,
+        camera: { lat: 0, lon: 0, zoom: 4.0 },
+        mode: 'perspective',
+        sampleT: 0.5,
+      },
+      {
+        id: 'ANTIPODAL_BEHIND_ENDPOINTS',
+        startUnit: latLonToUnitVec3({ lat: 0, lon: -95 }),
+        endUnit: latLonToUnitVec3({ lat: 0, lon: 85 }),
+        laneRank: 2.0,
+        camera: { lat: 45, lon: 0, zoom: 1.0 },
+        mode: 'perspective',
+        sampleT: 0.5,
+      },
+      {
+        id: 'LONG_150_ORTHO',
+        startUnit: latLonToUnitVec3({ lat: 0, lon: -75 }),
+        endUnit: latLonToUnitVec3({ lat: 0, lon: 75 }),
+        laneRank: 3.5,
+        camera: { lat: 0, lon: 0, zoom: 4.0 },
+        mode: 'orthographic',
+        sampleT: 0.5,
+      },
+    ];
+
+    for (const testCase of cases) {
+      const frame = computeArcFrame(testCase.startUnit, testCase.endUnit);
+      expect(frame).not.toBeNull();
+      if (frame === null) {
+        continue;
+      }
+      const pt = evaluateGreatCirclePoint(
+        frame,
+        testCase.startUnit,
+        testCase.endUnit,
+        testCase.sampleT,
+        testCase.laneRank,
+      );
+      const projected = projectPoint(pt, testCase.camera, viewport, testCase.mode);
+      expect(projected.visible).toBe(true);
+      const hit = pickEntity({
+        projectionMode: testCase.mode,
+        camera: testCase.camera,
+        viewport,
+        pointerX: projected.x,
+        pointerY: projected.y,
+        pointerKind: 'mouse',
+        airports: [],
+        routes: [
+          {
+            id: testCase.id,
+            startUnit: testCase.startUnit,
+            endUnit: testCase.endUnit,
+            laneRank: testCase.laneRank,
+          },
+        ],
+      });
+      expect(hit?.id).toBe(testCase.id);
+    }
+  });
+
+  it('is bit-identical under permutation on real floating-point DemandSnapshot outputs', () => {
+    const turnResult = resolveDemandTurn(advanceWorldMonth(WORLD_SNAPSHOT, 1));
+    expect(turnResult.ok).toBe(true);
+    if (!turnResult.ok) {
+      return;
+    }
+
+    const baseVm = JSON.stringify(buildGlobeViewModel(WORLD_SNAPSHOT, turnResult.snapshot, 1));
+    const shuffledWorld: WorldSnapshot = {
+      ...WORLD_SNAPSHOT,
+      demandInput: {
+        ...WORLD_SNAPSHOT.demandInput,
+        regions: [...WORLD_SNAPSHOT.demandInput.regions].reverse(),
+        airports: rotateArray(WORLD_SNAPSHOT.demandInput.airports, 7),
+        groundBridges: [...WORLD_SNAPSHOT.demandInput.groundBridges].reverse(),
+        flightEdges: rotateArray(WORLD_SNAPSHOT.demandInput.flightEdges, 19),
+      },
+    };
+    const shuffledSnapshot: DemandSnapshot = {
+      ...turnResult.snapshot,
+      flightCabins: [...turnResult.snapshot.flightCabins].reverse(),
+      odMarkets: [...turnResult.snapshot.odMarkets].reverse(),
+      regionAirlines: [...turnResult.snapshot.regionAirlines].reverse(),
+    };
+
+    expect(JSON.stringify(buildGlobeViewModel(shuffledWorld, shuffledSnapshot, 1))).toBe(baseVm);
+  });
+});
