@@ -4,11 +4,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T1: Renderer Dependencies, ESLint/Vitest Boundaries & Two-Gate Bundle Budget
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `AGENTS.md`, `package.json`, `pnpm-lock.yaml`, `eslint.config.mjs`, `vitest.config.ts`, `scripts/check-bundle-size.mjs`.
 - **Covers:** R1, AC1
 - **Done When:** Pinned dependencies (`three@0.188.0`, `@types/three@0.188.0`, `world-atlas@2.0.2`, `topojson-client@3.1.0`, `@types/topojson-client`) are installed; `AGENTS.md` and `eslint.config.mjs` enforce all `src/renderer/`, `src/data/`, and `src/ui/` import and global-isolation rules (preserving `RELATIVE_IMPORT_PATTERN`, blocking browser/DOM/Node/timer globals in `src/data/**`, `src/renderer/math/**`, `src/renderer/types.ts`, and `src/renderer/viewModel.ts`, and blocking `src/data/` in `src/engine/` and `src/persistence/`); `vitest.config.ts` adds `src/renderer/math/**/*.ts` and `src/renderer/viewModel.ts` to `>= 90%` per-file coverage and configures a `renderer-dom` (`jsdom`) project for `tests/renderer/{runtime,shared,globe,fallback}/**/*.test.ts`; `scripts/check-bundle-size.mjs` replaces the legacy `500 KiB` uncompressed cap with the two-gate Entry Shell (`<= 150 KiB` gzipped) and Lazy Renderer Chunks (`<= 260 KiB` gzipped) check stripping `/AirlineManager/` from `dist/index.html`; and `pnpm run verify:fast` passes.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Installed `three@0.188.0`, `@types/three@0.188.0`, `world-atlas@2.0.2`, `topojson-client@3.1.0`, `@types/topojson-client@3.1.5`. Enforced `src/data/` and `src/renderer/` sub-layer ESLint import/global isolation (`0` globals on pure modules), added `renderer-dom` (`jsdom`) Vitest project + `>= 90%` per-file coverage thresholds on `src/renderer/math/**` and `src/renderer/viewModel.ts`, and evolved `scripts/check-bundle-size.mjs` to two gzipped gates (Entry Shell `<= 150 KiB`, Lazy Chunks `<= 260 KiB`).
 
 ## T2: Engine-Agnostic Renderer Contracts & Pure Spherical/Camera/Picking Math
 

@@ -18,6 +18,13 @@ function readAppVersion(): string {
   return '0.0.0';
 }
 
+const RENDERER_DOM_TEST_GLOBS = [
+  'tests/renderer/runtime/**/*.test.ts',
+  'tests/renderer/globe/**/*.test.ts',
+  'tests/renderer/shared/**/*.test.ts',
+  'tests/renderer/fallback/**/*.test.ts',
+];
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -32,10 +39,20 @@ export default defineConfig({
     exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
     coverage: {
       provider: 'v8',
-      include: ['src/engine/**/*.ts'],
+      include: ['src/engine/**/*.ts', 'src/renderer/math/**/*.ts', 'src/renderer/viewModel.ts'],
       exclude: ['src/engine/index.ts'],
       thresholds: {
         'src/engine/**': {
+          lines: 90,
+          branches: 90,
+          perFile: true,
+        },
+        'src/renderer/math/**': {
+          lines: 90,
+          branches: 90,
+          perFile: true,
+        },
+        'src/renderer/viewModel.ts': {
           lines: 90,
           branches: 90,
           perFile: true,
@@ -49,7 +66,21 @@ export default defineConfig({
           name: 'unit',
           environment: 'node',
           include: ['tests/**/*.test.ts'],
-          exclude: ['tests/ui/**', 'e2e/**', 'node_modules/**', 'dist/**'],
+          exclude: [
+            'tests/ui/**',
+            ...RENDERER_DOM_TEST_GLOBS,
+            'e2e/**',
+            'node_modules/**',
+            'dist/**',
+          ],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'renderer-dom',
+          environment: 'jsdom',
+          include: RENDERER_DOM_TEST_GLOBS,
         },
       },
       {
