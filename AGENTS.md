@@ -6,11 +6,17 @@ AirlineManager is a standalone, single-player, turn-based airline simulation web
 
 ## Architecture Boundaries
 
-- `src/engine/` is 100% pure TypeScript. It must never import from `src/ui/`, `src/persistence/`, `src/renderer/`, or browser/DOM APIs.
+- `src/engine/` is 100% pure TypeScript. It must never import from `src/ui/`, `src/persistence/`, `src/renderer/`, `src/data/`, or browser/DOM APIs.
 - Simulation logic must be deterministic: use an explicit seeded PRNG and pure state transitions. Never use `Math.random()` or wall-clock time inside `src/engine/`.
-- `src/renderer/` owns imperative 3D rendering only. It must never import from `src/ui/` or `src/persistence/`.
-- `src/persistence/` owns browser storage, JSON export/import, schema validation, and forward save migrations. It must never import from `src/ui/` or `src/renderer/`.
-- `src/ui/` owns presentation and user interaction only. Keep domain logic out of UI components.
+- `src/data/` owns static world snapshots and license attribution as pure TypeScript (types only from `@/engine`). It must never import from `src/ui/`, `src/persistence/`, `src/renderer/`, `three`, `solid-js`, `world-atlas`, `topojson-client`, or browser/DOM/Node globals.
+- `src/renderer/` owns rendering, pure spherical/camera/picking math, ViewModel adaptation, and the Canvas2D fallback. It must never import from `src/ui/` or `src/persistence/`, and is split into enforced sub-boundaries:
+  - `src/renderer/math/`, `src/renderer/types.ts`, and `src/renderer/viewModel.ts`: 100% pure TypeScript with zero `three`, `solid-js`, `world-atlas`, `topojson-client`, or browser/DOM/Node globals.
+  - `src/renderer/shared/`: lazy-only, zero-`three` TopoJSON decoders shared by `globe/` and `fallback/`.
+  - `src/renderer/runtime/`: lazy shared `three` runtime (`RenderRuntime`, `SceneModule`, scheduler, resource registry). It must never import from `src/engine/`, `src/data/`, `src/ui/`, `src/persistence/`, `src/renderer/globe/`, `src/renderer/fallback/`, or `src/renderer/shared/`.
+  - `src/renderer/globe/`: lazy `three` globe host and overlays; may import from `three`, `src/renderer/runtime/`, `src/renderer/math/`, and `src/renderer/shared/`, never from `src/ui/`, `src/persistence/`, `src/renderer/fallback/`, or `solid-js`.
+  - `src/renderer/fallback/`: lazy zero-`three` Canvas2D orthographic fallback; may import from `src/renderer/math/` and `src/renderer/shared/`.
+- `src/persistence/` owns browser storage, JSON export/import, schema validation, and forward save migrations. It must never import from `src/ui/`, `src/renderer/`, or `src/data/`.
+- `src/ui/` owns presentation and user interaction only. Keep domain logic out of UI components. It must never directly import `three`, `world-atlas`, `topojson-client`, `src/renderer/runtime/`, or `src/renderer/shared/`, and loads `globe/` or `fallback/` exclusively via dynamic `import()`.
 
 ## Code Standards
 

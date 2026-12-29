@@ -57,10 +57,43 @@ function createLayerImportPattern(layer, message) {
   };
 }
 
+function createPackageImportPattern(pkg, message) {
+  return {
+    regex: `^${pkg}(?:\\/|$)`,
+    message,
+  };
+}
+
 const RELATIVE_IMPORT_PATTERN = {
   regex: '^\\.\\.?\\/',
   message: 'Use @/ module path aliases instead of relative imports.',
 };
+
+const NODE_BUILTIN_PATTERN = {
+  regex: '^node:',
+  message: 'Pure modules must not import Node.js built-in modules.',
+};
+
+function createPureRestrictedGlobals(scope) {
+  return [
+    { name: 'window', message: `${scope} must not reference browser globals.` },
+    { name: 'document', message: `${scope} must not reference browser globals.` },
+    { name: 'navigator', message: `${scope} must not reference browser globals.` },
+    { name: 'self', message: `${scope} must not reference global scope aliases.` },
+    { name: 'process', message: `${scope} must not reference Node.js globals.` },
+    { name: 'globalThis', message: `${scope} must not reference globalThis.` },
+    { name: 'localStorage', message: `${scope} must not access browser storage.` },
+    { name: 'sessionStorage', message: `${scope} must not access browser storage.` },
+    { name: 'indexedDB', message: `${scope} must not access browser storage.` },
+    { name: 'fetch', message: `${scope} must not perform network I/O.` },
+    { name: 'performance', message: `${scope} must not reference wall-clock timers.` },
+    { name: 'Date', message: `${scope} must not reference wall-clock time.` },
+    { name: 'crypto', message: `${scope} must not reference non-deterministic crypto.` },
+    { name: 'setTimeout', message: `${scope} must not use timers.` },
+    { name: 'setInterval', message: `${scope} must not use timers.` },
+    { name: 'requestAnimationFrame', message: `${scope} must not use browser timers.` },
+  ];
+}
 
 const TEST_RESTRICTED_GLOBALS = [
   {
@@ -73,23 +106,16 @@ const TEST_RESTRICTED_GLOBALS = [
   },
 ];
 
-const ENGINE_RESTRICTED_GLOBALS = [
-  { name: 'window', message: 'src/engine/ must not reference browser globals.' },
-  { name: 'document', message: 'src/engine/ must not reference browser globals.' },
-  { name: 'navigator', message: 'src/engine/ must not reference browser globals.' },
-  { name: 'self', message: 'src/engine/ must not reference global scope aliases.' },
-  { name: 'process', message: 'src/engine/ must not reference Node.js globals.' },
-  { name: 'globalThis', message: 'src/engine/ must not reference globalThis.' },
-  { name: 'localStorage', message: 'src/engine/ must not access browser storage.' },
-  { name: 'sessionStorage', message: 'src/engine/ must not access browser storage.' },
-  { name: 'indexedDB', message: 'src/engine/ must not access browser storage.' },
-  { name: 'fetch', message: 'src/engine/ must not perform network I/O.' },
-  { name: 'performance', message: 'src/engine/ must not reference wall-clock timers.' },
-  { name: 'Date', message: 'src/engine/ must not reference wall-clock time.' },
-  { name: 'crypto', message: 'src/engine/ must not reference non-deterministic crypto.' },
-  { name: 'setTimeout', message: 'src/engine/ must not use timers.' },
-  { name: 'setInterval', message: 'src/engine/ must not use timers.' },
-  { name: 'requestAnimationFrame', message: 'src/engine/ must not use browser timers.' },
+const RENDERER_PARENT_RESTRICTED_IMPORTS = [
+  RELATIVE_IMPORT_PATTERN,
+  createLayerImportPattern('ui', 'src/renderer/ must not import from src/ui/.'),
+  createLayerImportPattern('persistence', 'src/renderer/ must not import from src/persistence/.'),
+];
+
+const RENDERER_PURE_FILES = [
+  'src/renderer/math/**/*.{js,mjs,cjs,ts,tsx,mts,cts}',
+  'src/renderer/types.ts',
+  'src/renderer/viewModel.ts',
 ];
 
 export default defineConfig([
@@ -155,6 +181,7 @@ export default defineConfig([
       'src/main.tsx',
       'tests/**/*.{ts,tsx}',
     ],
+    ignores: RENDERER_PURE_FILES,
     languageOptions: {
       globals: globals.browser,
     },
@@ -210,6 +237,7 @@ export default defineConfig([
               'src/engine/ must not import from src/persistence/.',
             ),
             createLayerImportPattern('renderer', 'src/engine/ must not import from src/renderer/.'),
+            createLayerImportPattern('data', 'src/engine/ must not import from src/data/.'),
             {
               regex: '^node:',
               message: 'src/engine/ must not import Node.js built-in modules.',
@@ -219,7 +247,7 @@ export default defineConfig([
       ],
       'no-restricted-globals': [
         'error',
-        ...ENGINE_RESTRICTED_GLOBALS,
+        ...createPureRestrictedGlobals('src/engine/'),
         { name: 'Intl', message: 'src/engine/ must not use locale-dependent Intl APIs.' },
       ],
       'no-restricted-properties': [
@@ -246,18 +274,278 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/data/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
+    languageOptions: {
+      globals: {},
+    },
+    rules: {
+      'no-restricted-globals': ['error', ...createPureRestrictedGlobals('src/data/')],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            RELATIVE_IMPORT_PATTERN,
+            createLayerImportPattern('ui', 'src/data/ must not import from src/ui/.'),
+            createLayerImportPattern(
+              'persistence',
+              'src/data/ must not import from src/persistence/.',
+            ),
+            createLayerImportPattern('renderer', 'src/data/ must not import from src/renderer/.'),
+            {
+              ...createLayerImportPattern(
+                'engine',
+                'src/data/ may import types only from src/engine/.',
+              ),
+              allowTypeImports: true,
+            },
+            createPackageImportPattern('three', 'src/data/ must not import from three.'),
+            createPackageImportPattern('solid-js', 'src/data/ must not import from solid-js.'),
+            createPackageImportPattern(
+              'world-atlas',
+              'src/data/ must not import from world-atlas.',
+            ),
+            createPackageImportPattern(
+              'topojson-client',
+              'src/data/ must not import from topojson-client.',
+            ),
+            NODE_BUILTIN_PATTERN,
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['src/renderer/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: RENDERER_PARENT_RESTRICTED_IMPORTS,
+        },
+      ],
+    },
+  },
+  {
+    files: RENDERER_PURE_FILES,
+    languageOptions: {
+      globals: {},
+    },
+    rules: {
+      'no-restricted-globals': ['error', ...createPureRestrictedGlobals('Pure renderer modules')],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...RENDERER_PARENT_RESTRICTED_IMPORTS,
+            createLayerImportPattern(
+              'renderer/shared',
+              'Pure renderer modules must not import from src/renderer/shared/.',
+            ),
+            createLayerImportPattern(
+              'renderer/runtime',
+              'Pure renderer modules must not import from src/renderer/runtime/.',
+            ),
+            createLayerImportPattern(
+              'renderer/globe',
+              'Pure renderer modules must not import from src/renderer/globe/.',
+            ),
+            createLayerImportPattern(
+              'renderer/fallback',
+              'Pure renderer modules must not import from src/renderer/fallback/.',
+            ),
+            createPackageImportPattern('three', 'Pure renderer modules must not import three.'),
+            createPackageImportPattern(
+              'solid-js',
+              'Pure renderer modules must not import solid-js.',
+            ),
+            createPackageImportPattern(
+              'world-atlas',
+              'Pure renderer modules must not import world-atlas.',
+            ),
+            createPackageImportPattern(
+              'topojson-client',
+              'Pure renderer modules must not import topojson-client.',
+            ),
+            NODE_BUILTIN_PATTERN,
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/renderer/shared/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...RENDERER_PARENT_RESTRICTED_IMPORTS,
+            createLayerImportPattern(
+              'renderer/runtime',
+              'src/renderer/shared/ must not import from src/renderer/runtime/.',
+            ),
+            createLayerImportPattern(
+              'renderer/globe',
+              'src/renderer/shared/ must not import from src/renderer/globe/.',
+            ),
+            createLayerImportPattern(
+              'renderer/fallback',
+              'src/renderer/shared/ must not import from src/renderer/fallback/.',
+            ),
+            createPackageImportPattern('three', 'src/renderer/shared/ must not import three.'),
+            createPackageImportPattern(
+              'solid-js',
+              'src/renderer/shared/ must not import solid-js.',
+            ),
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/renderer/runtime/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...RENDERER_PARENT_RESTRICTED_IMPORTS,
+            createLayerImportPattern(
+              'engine',
+              'src/renderer/runtime/ must not import from src/engine/.',
+            ),
+            createLayerImportPattern(
+              'data',
+              'src/renderer/runtime/ must not import from src/data/.',
+            ),
+            createLayerImportPattern(
+              'renderer/globe',
+              'src/renderer/runtime/ must not import from src/renderer/globe/.',
+            ),
+            createLayerImportPattern(
+              'renderer/fallback',
+              'src/renderer/runtime/ must not import from src/renderer/fallback/.',
+            ),
+            createLayerImportPattern(
+              'renderer/shared',
+              'src/renderer/runtime/ must not import from src/renderer/shared/.',
+            ),
+            createPackageImportPattern(
+              'solid-js',
+              'src/renderer/runtime/ must not import solid-js.',
+            ),
+            createPackageImportPattern(
+              'world-atlas',
+              'src/renderer/runtime/ must not import world-atlas.',
+            ),
+            createPackageImportPattern(
+              'topojson-client',
+              'src/renderer/runtime/ must not import topojson-client.',
+            ),
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/renderer/globe/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...RENDERER_PARENT_RESTRICTED_IMPORTS,
+            createLayerImportPattern(
+              'renderer/fallback',
+              'src/renderer/globe/ must not import from src/renderer/fallback/.',
+            ),
+            createPackageImportPattern('solid-js', 'src/renderer/globe/ must not import solid-js.'),
+            createPackageImportPattern(
+              'world-atlas',
+              'src/renderer/globe/ must not import world-atlas.',
+            ),
+            createPackageImportPattern(
+              'topojson-client',
+              'src/renderer/globe/ must not import topojson-client.',
+            ),
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/renderer/fallback/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...RENDERER_PARENT_RESTRICTED_IMPORTS,
+            createLayerImportPattern(
+              'renderer/runtime',
+              'src/renderer/fallback/ must not import from src/renderer/runtime/.',
+            ),
+            createLayerImportPattern(
+              'renderer/globe',
+              'src/renderer/fallback/ must not import from src/renderer/globe/.',
+            ),
+            createPackageImportPattern('three', 'src/renderer/fallback/ must not import three.'),
+            createPackageImportPattern(
+              'solid-js',
+              'src/renderer/fallback/ must not import solid-js.',
+            ),
+            createPackageImportPattern(
+              'world-atlas',
+              'src/renderer/fallback/ must not import world-atlas.',
+            ),
+            createPackageImportPattern(
+              'topojson-client',
+              'src/renderer/fallback/ must not import topojson-client.',
+            ),
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/ui/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
             RELATIVE_IMPORT_PATTERN,
-            createLayerImportPattern('ui', 'src/renderer/ must not import from src/ui/.'),
-            createLayerImportPattern(
-              'persistence',
-              'src/renderer/ must not import from src/persistence/.',
+            createPackageImportPattern('three', 'src/ui/ must not import three directly.'),
+            createPackageImportPattern(
+              'world-atlas',
+              'src/ui/ must not import world-atlas directly.',
             ),
+            createPackageImportPattern(
+              'topojson-client',
+              'src/ui/ must not import topojson-client directly.',
+            ),
+            createLayerImportPattern(
+              'renderer/runtime',
+              'src/ui/ must not import from src/renderer/runtime/ directly.',
+            ),
+            createLayerImportPattern(
+              'renderer/shared',
+              'src/ui/ must not import from src/renderer/shared/ directly.',
+            ),
+            {
+              ...createLayerImportPattern(
+                'renderer/globe',
+                'src/ui/ must load src/renderer/globe/ via dynamic import().',
+              ),
+              allowTypeImports: true,
+            },
+            {
+              ...createLayerImportPattern(
+                'renderer/fallback',
+                'src/ui/ must load src/renderer/fallback/ via dynamic import().',
+              ),
+              allowTypeImports: true,
+            },
           ],
         },
       ],
@@ -276,6 +564,7 @@ export default defineConfig([
               'renderer',
               'src/persistence/ must not import from src/renderer/.',
             ),
+            createLayerImportPattern('data', 'src/persistence/ must not import from src/data/.'),
           ],
         },
       ],

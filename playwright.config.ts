@@ -5,7 +5,7 @@ const IS_CI = Boolean(process.env['CI']);
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: /landing\.spec\.ts/,
+  testMatch: /(landing|globe)\.spec\.ts/,
   forbidOnly: IS_CI,
   retries: IS_CI ? 1 : 0,
   reporter: [['list'], ['html', { open: 'never' }]],
