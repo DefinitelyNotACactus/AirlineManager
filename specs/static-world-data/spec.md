@@ -105,29 +105,29 @@ Decouple world and scenario data from compiled TypeScript by migrating the proto
   - **Exact `(targetType, field, op, value)` matrices (`src/engine/world/resolve.ts` & `src/data/codecs.ts`):**
     - **Timeline events (`world/timeline.json`):**
 
-      | `targetType` | `targetId` format | `field` | Allowed `op` | `value` domain |
-      | --- | --- | --- | --- | --- |
-      | `region` | `ENTITY_ID` | `population`, `gdpPerCapita` | `mul`, `add` | finite `number` (`> 0` for `mul`) |
-      | `region` | `ENTITY_ID` | `tourismAppeal`, `businessIndex` | `mul`, `add` | finite `number` (`>= 0` for `mul`) |
-      | `airport` | `ENTITY_ID` | `maxRunwayFt` | `floor` | finite integer `>= 1` |
-      | `airport` | `ENTITY_ID` | `minConnectionMinutes` | `ceil` | finite integer `>= 1` |
-      | `airport` | `ENTITY_ID` | `transferFrictionMinutes` | `ceil` | finite `number >= 0` |
-      | `airport` | `ENTITY_ID` | `active` | `lifecycle` | `boolean` |
-      | `bridge` | `regionId\|airportId` | `travelMinutes` | `ceil` | finite `number >= 1` |
-      | `bridge` | `regionId\|airportId` | `transitCost` | `ceil` | finite `number >= 0` |
-      | `affinity` | `regionAId\|regionBId` (`A < B`) | `affinityMultiplier` | `mul` | finite `number > 0` |
-      | `affinity` | `regionAId\|regionBId` (`A < B`) | `railCompetitionFactor`, `oneWayShareOverride` | `set` | finite `number` in `[0, 1]` or `null` |
+      | `targetType` | `targetId` format                | `field`                                        | Allowed `op` | `value` domain                        |
+      | ------------ | -------------------------------- | ---------------------------------------------- | ------------ | ------------------------------------- |
+      | `region`     | `ENTITY_ID`                      | `population`, `gdpPerCapita`                   | `mul`, `add` | finite `number` (`> 0` for `mul`)     |
+      | `region`     | `ENTITY_ID`                      | `tourismAppeal`, `businessIndex`               | `mul`, `add` | finite `number` (`>= 0` for `mul`)    |
+      | `airport`    | `ENTITY_ID`                      | `maxRunwayFt`                                  | `floor`      | finite integer `>= 1`                 |
+      | `airport`    | `ENTITY_ID`                      | `minConnectionMinutes`                         | `ceil`       | finite integer `>= 1`                 |
+      | `airport`    | `ENTITY_ID`                      | `transferFrictionMinutes`                      | `ceil`       | finite `number >= 0`                  |
+      | `airport`    | `ENTITY_ID`                      | `active`                                       | `lifecycle`  | `boolean`                             |
+      | `bridge`     | `regionId\|airportId`            | `travelMinutes`                                | `ceil`       | finite `number >= 1`                  |
+      | `bridge`     | `regionId\|airportId`            | `transitCost`                                  | `ceil`       | finite `number >= 0`                  |
+      | `affinity`   | `regionAId\|regionBId` (`A < B`) | `affinityMultiplier`                           | `mul`        | finite `number > 0`                   |
+      | `affinity`   | `regionAId\|regionBId` (`A < B`) | `railCompetitionFactor`, `oneWayShareOverride` | `set`        | finite `number` in `[0, 1]` or `null` |
 
     - **Timed modifiers (`campaignDelta.modifiers`):**
 
-      | `targetType` | `targetId` format | `field` | Allowed `op` | `value` domain |
-      | --- | --- | --- | --- | --- |
-      | `region` | `ENTITY_ID` | `population`, `gdpPerCapita` | `mul`, `add` | finite `number` (`[0.01, 1000]` for `mul`) |
-      | `region` | `ENTITY_ID` | `tourismAppeal`, `businessIndex` | `mul`, `add` | finite `number` (`[0, 100]` for `mul`, `[-1, 1]` for `add`) |
-      | `country` | `COUNTRY_CODE` (`/^[A-Z]{2}$/`) | `population`, `gdpPerCapita`, `tourismAppeal`, `businessIndex` | `mul`, `add` | same as `region` (applies to every region matching `countryCode`) |
-      | `airport` | `ENTITY_ID` | `minConnectionMinutes`, `transferFrictionMinutes` | `mul`, `add` | finite `number` (`[0.01, 1000]` for `mul`) |
-      | `bridge` | `regionId\|airportId` | `travelMinutes`, `transitCost` | `mul`, `add` | finite `number` (`[0.01, 1000]` for `mul`) |
-      | `affinity` | `regionAId\|regionBId` (`A < B`) | `affinityMultiplier` | `mul` | finite `number` in `[0.01, 1000]` |
+      | `targetType` | `targetId` format                | `field`                                                        | Allowed `op` | `value` domain                                                    |
+      | ------------ | -------------------------------- | -------------------------------------------------------------- | ------------ | ----------------------------------------------------------------- |
+      | `region`     | `ENTITY_ID`                      | `population`, `gdpPerCapita`                                   | `mul`, `add` | finite `number` (`[0.01, 1000]` for `mul`)                        |
+      | `region`     | `ENTITY_ID`                      | `tourismAppeal`, `businessIndex`                               | `mul`, `add` | finite `number` (`[0, 100]` for `mul`, `[-1, 1]` for `add`)       |
+      | `country`    | `COUNTRY_CODE` (`/^[A-Z]{2}$/`)  | `population`, `gdpPerCapita`, `tourismAppeal`, `businessIndex` | `mul`, `add` | same as `region` (applies to every region matching `countryCode`) |
+      | `airport`    | `ENTITY_ID`                      | `minConnectionMinutes`, `transferFrictionMinutes`              | `mul`, `add` | finite `number` (`[0.01, 1000]` for `mul`)                        |
+      | `bridge`     | `regionId\|airportId`            | `travelMinutes`, `transitCost`                                 | `mul`, `add` | finite `number` (`[0.01, 1000]` for `mul`)                        |
+      | `affinity`   | `regionAId\|regionBId` (`A < B`) | `affinityMultiplier`                                           | `mul`        | finite `number` in `[0.01, 1000]`                                 |
 
   - **Non-overriding resolution (`resolveEffectiveWorld(worldSeed, scenarioSeed, campaignDelta, turn): ResolvedWorld`):**
     - Compute `normalizedTurn = normalizeTurn(turn)`, `totalMonths = scenarioSeed.startYear * 12 + scenarioSeed.startMonthIndex + normalizedTurn`, `currentYear = Math.floor(totalMonths / 12)`, `currentMonthIndex = ((totalMonths % 12) + 12) % 12`.

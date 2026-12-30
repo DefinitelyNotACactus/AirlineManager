@@ -4,10 +4,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T1: Engine World Domain Contracts & Non-Overriding `resolveEffectiveWorld`
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/engine/world/`, `src/engine/index.ts`, `tests/engine/world/`.
 - **Covers:** R1, R4, AC4
 - **Done When:** `src/engine/world/{types,calendar,resolve}.ts` (exported directly from `src/engine/index.ts`, with no `src/engine/world/index.ts` barrel) define all immutable world/scenario/timeline/delta/display-metadata/`ResolvedWorld` types and constants (`DEFAULT_DATASET_VERSION`, `DEFAULT_SCENARIO_ID`, `ENTITY_ID_PATTERN`, `COUNTRY_CODE_PATTERN`, `COMPOSITE_KEY_PATTERN`, `FORBIDDEN_RECORD_KEYS`, `createEmptyWorldDelta`, deeply frozen `EMPTY_WORLD_DELTA`), port `computeSeasonalFactor` and 0-based `formatTurnLabel`/`normalizeTurn` into `calendar.ts`, and implement `resolveEffectiveWorld` in `resolve.ts` (chronological timeline folding per R4 matrix, economic multiplicative/additive stacking, airport `maxRunwayFt` `Math.max` high-water mark on `airportsMeta`, airport/bridge friction `Math.min` high-water marks with timed disruptions stacking after permanent upgrades, airport lifecycle override priority with `openedYear`/`closedYear` descriptive only, resolved `bridgesMeta[key].accessType`, canonical affinity overrides preserving `0`, country-scoped timed modifiers with 0-based expiry, and orphan-delta warning handling); unit tests achieve `>= 90%` per-file lines/branches and `pnpm run verify:fast` passes.
+- **Handoff:** Implemented `src/engine/world/{types,calendar,resolve}.ts` and re-exported directly from `src/engine/index.ts` (constants `DEFAULT_DATASET_VERSION`, `DEFAULT_SCENARIO_ID`, `ENTITY_ID_PATTERN`, `COUNTRY_CODE_PATTERN`, `COMPOSITE_KEY_PATTERN`, `FORBIDDEN_RECORD_KEYS`, `EMPTY_WORLD_DELTA`, `createEmptyWorldDelta`; helpers `normalizeTurn`, `computeSeasonalFactor`, `formatTurnLabel`, `resolveEffectiveWorld`; full seed/delta/display/`ResolvedWorld` types). Verifier (Gemini Neon) converged with `0 BLOCKERS` after adding edge-case tests in `tests/engine/world/{calendar,resolve}.test.ts` (16/16 passing, 96–100% branch coverage).
 
 ## T2: `SimulationState` World Ownership & Persistence v2 Migration
 
