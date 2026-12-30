@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as geo from '@/engine/demand/geo';
 import {
   compareUtf16,
   computeDistanceKm,
@@ -2051,5 +2052,301 @@ describe('discoverPhysicalPaths', () => {
     }
 
     expect(totalDiscoveredAcrossTrials).toBeGreaterThan(100);
+  });
+
+  it('prunes dormant regions and incurs zero extra computeDistanceKm calls', () => {
+    const regOrigin = makeRegion('reg-origin', 40, 0);
+    const regDest = makeRegion('reg-dest', 45, 5);
+    const aptOrigin = makeAirport('apt-origin', 40, 0);
+    const aptDest = makeAirport('apt-dest', 45, 5);
+
+    const baseInput = normalizeOrThrow({
+      regions: [regOrigin, regDest],
+      airports: [aptOrigin, aptDest],
+      groundBridges: [makeBridge('reg-origin', 'apt-origin'), makeBridge('reg-dest', 'apt-dest')],
+      flightEdges: [makeFlight('f-od', 'air-1', 'apt-origin', 'apt-dest')],
+    });
+
+    const extraRegions: RegionNode[] = [];
+    const extraAirports: AirportNode[] = [];
+    const extraBridges: GroundBridge[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      const regId = `reg-dormant-${String(i)}`;
+      const aptId = `apt-dormant-${String(i)}`;
+      extraRegions.push(makeRegion(regId, 10 + i, -30 - i));
+      extraAirports.push(makeAirport(aptId, 10 + i, -30 - i));
+      extraBridges.push(makeBridge(regId, aptId));
+    }
+
+    const withDormantInput = normalizeOrThrow({
+      regions: [regOrigin, regDest, ...extraRegions],
+      airports: [aptOrigin, aptDest, ...extraAirports],
+      groundBridges: [
+        makeBridge('reg-origin', 'apt-origin'),
+        makeBridge('reg-dest', 'apt-dest'),
+        ...extraBridges,
+      ],
+      flightEdges: [makeFlight('f-od', 'air-1', 'apt-origin', 'apt-dest')],
+    });
+
+    const spy = vi.spyOn(geo, 'computeDistanceKm');
+    try {
+      const basePaths = discoverPhysicalPaths(baseInput);
+      const baseCalls = spy.mock.calls.length;
+
+      spy.mockClear();
+      const withDormantPaths = discoverPhysicalPaths(withDormantInput);
+      const withDormantCalls = spy.mock.calls.length;
+
+      expect(baseCalls).toBe(2);
+      expect(withDormantCalls).toBe(baseCalls);
+      expect(withDormantPaths).toEqual(basePaths);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('prunes origin-only and destination-only regions asymmetrically while preserving reachable paths', () => {
+    const regOrigA = makeRegion('reg-orig-a', 40, 0);
+    const regOrigB = makeRegion('reg-orig-b', 42, -5);
+    const regDestA = makeRegion('reg-dest-a', 45, 5);
+    const regDestB = makeRegion('reg-dest-b', 48, 8);
+    const regHub = makeRegion('reg-hub-unbridged', 43, 2);
+
+    const aptOrigA = makeAirport('apt-orig-a', 40, 0);
+    const aptOrigB = makeAirport('apt-orig-b', 42, -5);
+    const aptHub = makeAirport('apt-hub', 43, 2);
+    const aptDestA = makeAirport('apt-dest-a', 45, 5);
+    const aptDestB = makeAirport('apt-dest-b', 48, 8);
+
+    const input = normalizeOrThrow({
+      regions: [regOrigA, regOrigB, regDestA, regDestB, regHub],
+      airports: [aptOrigA, aptOrigB, aptHub, aptDestA, aptDestB],
+      groundBridges: [
+        makeBridge('reg-orig-a', 'apt-orig-a'),
+        makeBridge('reg-orig-b', 'apt-orig-b'),
+        makeBridge('reg-dest-a', 'apt-dest-a'),
+        makeBridge('reg-dest-b', 'apt-dest-b'),
+      ],
+      flightEdges: [
+        makeFlight('f-a-d1', 'air-1', 'apt-orig-a', 'apt-dest-a', { flightMinutes: 70 }),
+        makeFlight('f-a-h', 'air-1', 'apt-orig-a', 'apt-hub', { flightMinutes: 40 }),
+        makeFlight('f-h-d2', 'air-1', 'apt-hub', 'apt-dest-b', { flightMinutes: 45 }),
+        makeFlight('f-b-d1', 'air-1', 'apt-orig-b', 'apt-dest-a', { flightMinutes: 85 }),
+      ],
+    });
+
+    const spy = vi.spyOn(geo, 'computeDistanceKm');
+    try {
+      const paths = discoverPhysicalPaths(input);
+      const distancePairs = spy.mock.calls.map(([a, b]) => ({
+        latA: a.lat,
+        lonA: a.lon,
+        latB: b.lat,
+        lonB: b.lon,
+      }));
+
+      expect(paths.map((p) => `${p.originRegionId}>${p.destinationRegionId}`)).toEqual([
+        'reg-orig-a>reg-dest-a',
+        'reg-orig-a>reg-dest-b',
+        'reg-orig-b>reg-dest-a',
+      ]);
+
+      const origOrigCall = distancePairs.some(
+        (c) =>
+          (c.latA === regOrigA.lat &&
+            c.lonA === regOrigA.lon &&
+            c.latB === regOrigB.lat &&
+            c.lonB === regOrigB.lon) ||
+          (c.latA === regOrigB.lat &&
+            c.lonA === regOrigB.lon &&
+            c.latB === regOrigA.lat &&
+            c.lonB === regOrigA.lon),
+      );
+      const destDestCall = distancePairs.some(
+        (c) =>
+          (c.latA === regDestA.lat &&
+            c.lonA === regDestA.lon &&
+            c.latB === regDestB.lat &&
+            c.lonB === regDestB.lon) ||
+          (c.latA === regDestB.lat &&
+            c.lonA === regDestB.lon &&
+            c.latB === regDestA.lat &&
+            c.lonB === regDestA.lon),
+      );
+      expect(origOrigCall).toBe(false);
+      expect(destDestCall).toBe(false);
+      expect(distancePairs).toHaveLength(8);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('excludes inactive airports and regions connected solely via inactive-airport edges', () => {
+    const regOnlyToInactive = makeRegion('reg-only-to-inactive', 10, 10);
+    const regOnlyFromInactive = makeRegion('reg-only-from-inactive', 20, 20);
+    const regInactive = makeRegion('reg-inactive', 30, 30);
+
+    const aptActiveOut = makeAirport('apt-active-out', 10, 10);
+    const aptActiveIn = makeAirport('apt-active-in', 20, 20);
+    const aptInactive = makeAirport('apt-inactive', 30, 30, { active: false });
+
+    const input = normalizeOrThrow({
+      regions: [regOnlyToInactive, regOnlyFromInactive, regInactive],
+      airports: [aptActiveOut, aptActiveIn, aptInactive],
+      groundBridges: [
+        makeBridge('reg-only-to-inactive', 'apt-active-out'),
+        makeBridge('reg-only-from-inactive', 'apt-active-in'),
+        makeBridge('reg-inactive', 'apt-inactive'),
+      ],
+      flightEdges: [
+        makeFlight('f-to-inactive', 'air-1', 'apt-active-out', 'apt-inactive'),
+        makeFlight('f-from-inactive', 'air-1', 'apt-inactive', 'apt-active-in'),
+      ],
+    });
+
+    const spy = vi.spyOn(geo, 'computeDistanceKm');
+    try {
+      const paths = discoverPhysicalPaths(input);
+      expect(paths).toEqual([]);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('short-circuits a self-loop region bridged to both origin and destination airports without OD distance calls', () => {
+    const regSelf = makeRegion('reg-self', 40, 0);
+    const aptOut = makeAirport('apt-out', 40, 0);
+    const aptIn = makeAirport('apt-in', 41, 1);
+
+    const input = normalizeOrThrow({
+      regions: [regSelf],
+      airports: [aptOut, aptIn],
+      groundBridges: [makeBridge('reg-self', 'apt-out'), makeBridge('reg-self', 'apt-in')],
+      flightEdges: [makeFlight('f-self', 'air-1', 'apt-out', 'apt-in', { flightMinutes: 45 })],
+    });
+
+    const spy = vi.spyOn(geo, 'computeDistanceKm');
+    try {
+      const paths = discoverPhysicalPaths(input);
+      expect(paths).toEqual([]);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('handles multi-airport catchments with dormant siblings and unlocks 2-stop ultra-remote paths via unbridged hubs', () => {
+    const regOrig = makeRegion('reg-orig', 0, 0);
+    const regDest = makeRegion('reg-dest', 0, 90);
+    const regDormant = makeRegion('reg-dormant', 20, -40);
+    const regHubUnbridged = makeRegion('reg-hub-unbridged', 0, 30);
+
+    const aptOrigActive = makeAirport('apt-orig-active', 0, 0);
+    const aptOrigDormant = makeAirport('apt-orig-dormant', 0.2, 0.2);
+    const aptHub1 = makeAirport('apt-hub-1', 0, 30, {
+      minConnectionMinutes: 20,
+      transferFrictionMinutes: 0,
+    });
+    const aptHub2 = makeAirport('apt-hub-2', 0, 60, {
+      minConnectionMinutes: 20,
+      transferFrictionMinutes: 0,
+    });
+    const aptDestActive = makeAirport('apt-dest-active', 0, 90);
+    const aptDestDormant = makeAirport('apt-dest-dormant', 0.2, 90.2);
+    const aptDormantOnly = makeAirport('apt-dormant-only', 20, -40);
+
+    const input = normalizeOrThrow({
+      regions: [regOrig, regDest, regDormant, regHubUnbridged],
+      airports: [
+        aptOrigActive,
+        aptOrigDormant,
+        aptHub1,
+        aptHub2,
+        aptDestActive,
+        aptDestDormant,
+        aptDormantOnly,
+      ],
+      groundBridges: [
+        makeBridge('reg-orig', 'apt-orig-active'),
+        makeBridge('reg-orig', 'apt-orig-dormant'),
+        makeBridge('reg-dest', 'apt-dest-active'),
+        makeBridge('reg-dest', 'apt-dest-dormant'),
+        makeBridge('reg-dormant', 'apt-dormant-only'),
+      ],
+      eraConfig: { maxStops: 1, ultraRemoteDistanceKm: 9_000 },
+      flightEdges: [
+        makeFlight('f-1', 'air-1', 'apt-orig-active', 'apt-hub-1', {
+          flightMinutes: 225,
+          frequencyPerTurn: 180,
+        }),
+        makeFlight('f-2', 'air-1', 'apt-hub-1', 'apt-hub-2', {
+          flightMinutes: 225,
+          frequencyPerTurn: 180,
+        }),
+        makeFlight('f-3', 'air-1', 'apt-hub-2', 'apt-dest-active', {
+          flightMinutes: 225,
+          frequencyPerTurn: 180,
+        }),
+      ],
+    });
+
+    const spy = vi.spyOn(geo, 'computeDistanceKm');
+    try {
+      const paths = discoverPhysicalPaths(input);
+      expect(paths).toHaveLength(1);
+      expect(paths[0]?.originRegionId).toBe('reg-orig');
+      expect(paths[0]?.destinationRegionId).toBe('reg-dest');
+      expect(paths[0]?.originAirportId).toBe('apt-orig-active');
+      expect(paths[0]?.destinationAirportId).toBe('apt-dest-active');
+      expect(paths[0]?.stops).toBe(2);
+      expect(spy).toHaveBeenCalledTimes(4);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('serves a region bridged to separate incoming-only and outgoing-only airports in both directions', () => {
+    const regSplit = makeRegion('reg-split', 40, 0);
+    const regOther = makeRegion('reg-other', 45, 5);
+
+    const aptSplitOut = makeAirport('apt-split-out', 40, 0);
+    const aptSplitIn = makeAirport('apt-split-in', 40.3, 0.3);
+    const aptOther = makeAirport('apt-other', 45, 5);
+    const aptDormant = makeAirport('apt-dormant', -10, -10);
+    const regDormant = makeRegion('reg-dormant', -10, -10);
+
+    const input = normalizeOrThrow({
+      regions: [regSplit, regOther, regDormant],
+      airports: [aptSplitOut, aptSplitIn, aptOther, aptDormant],
+      groundBridges: [
+        makeBridge('reg-split', 'apt-split-out'),
+        makeBridge('reg-split', 'apt-split-in'),
+        makeBridge('reg-other', 'apt-other'),
+        makeBridge('reg-dormant', 'apt-dormant'),
+      ],
+      flightEdges: [
+        makeFlight('f-out', 'air-1', 'apt-split-out', 'apt-other', { flightMinutes: 70 }),
+        makeFlight('f-in', 'air-1', 'apt-other', 'apt-split-in', { flightMinutes: 70 }),
+      ],
+    });
+
+    const spy = vi.spyOn(geo, 'computeDistanceKm');
+    try {
+      const paths = discoverPhysicalPaths(input);
+      expect(
+        paths.map(
+          (p) =>
+            `${p.originRegionId}>${p.destinationRegionId}|${p.originAirportId}>${p.destinationAirportId}`,
+        ),
+      ).toEqual([
+        'reg-other>reg-split|apt-other>apt-split-in',
+        'reg-split>reg-other|apt-split-out>apt-other',
+      ]);
+      expect(spy).toHaveBeenCalledTimes(3);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

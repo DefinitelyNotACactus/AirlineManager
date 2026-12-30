@@ -589,7 +589,7 @@ const scenarioSingletonSchema: z.ZodType<EncodedScenarioSingleton> = plainStrict
     schemaVersion: z.literal(TABULAR_SCHEMA_VERSION),
     id: entityIdSchema,
     name: nonEmptyStringSchema,
-    startYear: z.number().int(),
+    startYear: z.number().int().min(1900).max(2200),
     startMonthIndex: z.number().int().min(0).max(11),
     playerAirlineId: entityIdSchema,
     eraConfig: eraConfigSchema,
@@ -963,9 +963,6 @@ export function decodeScenarioSeed(
     return { ok: false, message: 'Scenario configuration is invalid.' };
   }
   const scenario = scenarioResult.data;
-  if (scenario.startYear < worldSeed.baseYear) {
-    return { ok: false, message: 'Scenario start year precedes the world dataset base year.' };
-  }
 
   const airlinesResult = decodeTable(rawScenario.airlines, 'airlines', airlineColumnsSchema);
   if (!airlinesResult.ok) {

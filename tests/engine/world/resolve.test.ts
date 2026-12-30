@@ -81,8 +81,8 @@ function createBaseWorldSeed(overrides?: Partial<WorldSeed>): WorldSeed {
         active: true,
         minConnectionMinutes: 75,
         transferFrictionMinutes: 25,
-        openedYear: 2040,
-        closedYear: 2000,
+        openedYear: 1948,
+        closedYear: 2050,
       },
       {
         id: 'LHR',
@@ -230,8 +230,8 @@ describe('engine/world/resolve', () => {
     expect(resolvedTurn0.airportsMeta['JFK']?.maxRunwayFt).toBe(12_000);
     expect(resolvedTurn0.airportsMeta['LHR']?.maxRunwayFt).toBeNull();
     expect(resolvedTurn0.demandInput.airports[0]?.active).toBe(true);
-    expect(resolvedTurn0.airportsMeta['JFK']?.openedYear).toBe(2040);
-    expect(resolvedTurn0.airportsMeta['JFK']?.closedYear).toBe(2000);
+    expect(resolvedTurn0.airportsMeta['JFK']?.openedYear).toBe(1948);
+    expect(resolvedTurn0.airportsMeta['JFK']?.closedYear).toBe(2050);
     expect(resolvedTurn0.bridgesMeta['nyc|JFK']?.accessType).toBe('metro');
     expect(resolvedTurn0.regionsMeta['nyc']?.landmassId).toBe('north-america');
     expect(resolvedTurn0.airlinesMeta['meridian']?.colorHex).toBe(0x38bdf8);
@@ -1272,5 +1272,481 @@ describe('engine/world/resolve', () => {
       'Ignored campaign delta for unknown region "constructor".',
       'Ignored campaign delta for unknown region "prototype".',
     ]);
+  });
+
+  it('gates airport availability using inclusive openedYear and exclusive closedYear boundaries', () => {
+    const scenario: ScenarioSeed = {
+      ...createBaseScenarioSeed(),
+      startYear: 1999,
+      startMonthIndex: 11,
+    };
+    const world = createBaseWorldSeed({
+      airports: [
+        {
+          id: 'OPN',
+          iata: 'OPN',
+          icao: 'KOPN',
+          name: 'Opening Airport',
+          city: 'Open City',
+          countryCode: 'US',
+          lat: 40,
+          lon: -74,
+          elevationFt: 10,
+          maxRunwayFt: 10_000,
+          displayTier: 1,
+          active: true,
+          minConnectionMinutes: 60,
+          transferFrictionMinutes: 20,
+          openedYear: 2000,
+          closedYear: 2002,
+        },
+        {
+          id: 'SAM',
+          iata: 'SAM',
+          icao: 'KSAM',
+          name: 'Same Year Airport',
+          city: 'Same City',
+          countryCode: 'US',
+          lat: 41,
+          lon: -75,
+          elevationFt: 10,
+          maxRunwayFt: 10_000,
+          displayTier: 1,
+          active: true,
+          minConnectionMinutes: 60,
+          transferFrictionMinutes: 20,
+          openedYear: 2000,
+          closedYear: 2000,
+        },
+        {
+          id: 'OFF',
+          iata: 'OFF',
+          icao: 'KOFF',
+          name: 'Disabled Airport',
+          city: 'Off City',
+          countryCode: 'US',
+          lat: 42,
+          lon: -76,
+          elevationFt: 10,
+          maxRunwayFt: 10_000,
+          displayTier: 1,
+          active: false,
+          minConnectionMinutes: 60,
+          transferFrictionMinutes: 20,
+          openedYear: 1990,
+          closedYear: 2050,
+        },
+        {
+          id: 'UNB',
+          iata: 'UNB',
+          icao: 'KUNB',
+          name: 'Unbounded Airport',
+          city: 'Unbounded City',
+          countryCode: 'US',
+          lat: 43,
+          lon: -77,
+          elevationFt: 10,
+          maxRunwayFt: 10_000,
+          displayTier: 1,
+          active: true,
+          minConnectionMinutes: 60,
+          transferFrictionMinutes: 20,
+          openedYear: null,
+          closedYear: null,
+        },
+      ],
+      bridges: [],
+      affinities: [],
+    });
+
+    const turn1999 = resolveEffectiveWorld(world, scenario, EMPTY_WORLD_DELTA, 0);
+    const turn2000 = resolveEffectiveWorld(world, scenario, EMPTY_WORLD_DELTA, 1);
+    const turn2001 = resolveEffectiveWorld(world, scenario, EMPTY_WORLD_DELTA, 13);
+    const turn2002 = resolveEffectiveWorld(world, scenario, EMPTY_WORLD_DELTA, 25);
+
+    const activeMap = (resolved: ReturnType<typeof resolveEffectiveWorld>) =>
+      Object.fromEntries(resolved.demandInput.airports.map((a) => [a.id, a.active]));
+
+    expect(activeMap(turn1999)).toEqual({ OPN: false, SAM: false, OFF: false, UNB: true });
+    expect(activeMap(turn2000)).toEqual({ OPN: true, SAM: false, OFF: false, UNB: true });
+    expect(activeMap(turn2001)).toEqual({ OPN: true, SAM: false, OFF: false, UNB: true });
+    expect(activeMap(turn2002)).toEqual({ OPN: false, SAM: false, OFF: false, UNB: true });
+  });
+
+  it('applies chronological precedence across date boundaries, lifecycle events, and activeOverride', () => {
+    const baseScenario = createBaseScenarioSeed();
+    const makeScenarioAtYear = (year: number): ScenarioSeed => ({
+      ...baseScenario,
+      startYear: year,
+      startMonthIndex: 0,
+    });
+    const makeAirport = (
+      id: string,
+      openedYear: number | null,
+      closedYear: number | null,
+      active = true,
+    ) => ({
+      id,
+      iata: id,
+      icao: `K${id}`,
+      name: `Airport ${id}`,
+      city: `City ${id}`,
+      countryCode: 'US',
+      lat: 40,
+      lon: -74,
+      elevationFt: 10,
+      maxRunwayFt: 10_000,
+      displayTier: 1 as const,
+      active,
+      minConnectionMinutes: 60,
+      transferFrictionMinutes: 20,
+      openedYear,
+      closedYear,
+    });
+
+    const world = createBaseWorldSeed({
+      airports: [
+        makeAirport('STL', 1960, 2010),
+        makeAirport('HR1', 1960, 2010),
+        makeAirport('HR2', 1960, 2010),
+        makeAirport('SCH', 2000, null),
+        makeAirport('SCO', 2000, null, false),
+        makeAirport('DLY', 2000, null),
+      ],
+      bridges: [],
+      affinities: [],
+      timeline: [
+        {
+          id: 'stl-close-1980',
+          year: 1980,
+          monthIndex: 0,
+          targetType: 'airport',
+          targetId: 'STL',
+          field: 'active',
+          op: 'lifecycle',
+          value: false,
+        },
+        {
+          id: 'stl-reopen-1982',
+          year: 1982,
+          monthIndex: 0,
+          targetType: 'airport',
+          targetId: 'STL',
+          field: 'active',
+          op: 'lifecycle',
+          value: true,
+        },
+        {
+          id: 'hr1-extend-2010',
+          year: 2010,
+          monthIndex: 0,
+          targetType: 'airport',
+          targetId: 'HR1',
+          field: 'active',
+          op: 'lifecycle',
+          value: true,
+        },
+        {
+          id: 'hr2-extend-2012',
+          year: 2012,
+          monthIndex: 0,
+          targetType: 'airport',
+          targetId: 'HR2',
+          field: 'active',
+          op: 'lifecycle',
+          value: true,
+        },
+        {
+          id: 'sch-delay-1995',
+          year: 1995,
+          monthIndex: 0,
+          targetType: 'airport',
+          targetId: 'SCH',
+          field: 'active',
+          op: 'lifecycle',
+          value: false,
+        },
+        {
+          id: 'sco-delay-1995',
+          year: 1995,
+          monthIndex: 0,
+          targetType: 'airport',
+          targetId: 'SCO',
+          field: 'active',
+          op: 'lifecycle',
+          value: false,
+        },
+        {
+          id: 'dly-delay-2000',
+          year: 2000,
+          monthIndex: 0,
+          targetType: 'airport',
+          targetId: 'DLY',
+          field: 'active',
+          op: 'lifecycle',
+          value: false,
+        },
+      ],
+    });
+
+    const activeById = (resolved: ReturnType<typeof resolveEffectiveWorld>) =>
+      Object.fromEntries(resolved.demandInput.airports.map((a) => [a.id, a.active]));
+
+    expect(
+      activeById(resolveEffectiveWorld(world, makeScenarioAtYear(1999), EMPTY_WORLD_DELTA, 0)),
+    ).toEqual({
+      STL: true,
+      HR1: true,
+      HR2: true,
+      SCH: false,
+      SCO: false,
+      DLY: false,
+    });
+
+    expect(
+      activeById(resolveEffectiveWorld(world, makeScenarioAtYear(2000), EMPTY_WORLD_DELTA, 0)),
+    ).toEqual({
+      STL: true,
+      HR1: true,
+      HR2: true,
+      SCH: true,
+      SCO: false,
+      DLY: false,
+    });
+
+    expect(
+      activeById(resolveEffectiveWorld(world, makeScenarioAtYear(2009), EMPTY_WORLD_DELTA, 0)),
+    ).toEqual({
+      STL: true,
+      HR1: true,
+      HR2: true,
+      SCH: true,
+      SCO: false,
+      DLY: false,
+    });
+
+    expect(
+      activeById(resolveEffectiveWorld(world, makeScenarioAtYear(2010), EMPTY_WORLD_DELTA, 0)),
+    ).toEqual({
+      STL: false,
+      HR1: true,
+      HR2: false,
+      SCH: true,
+      SCO: false,
+      DLY: false,
+    });
+
+    expect(
+      activeById(resolveEffectiveWorld(world, makeScenarioAtYear(2012), EMPTY_WORLD_DELTA, 0)),
+    ).toEqual({
+      STL: false,
+      HR1: true,
+      HR2: true,
+      SCH: true,
+      SCO: false,
+      DLY: false,
+    });
+
+    const overrideDelta: CampaignWorldDelta = {
+      ...EMPTY_WORLD_DELTA,
+      airports: {
+        STL: { activeOverride: true },
+        HR1: { activeOverride: false },
+        SCH: { activeOverride: true },
+        DLY: { activeOverride: true },
+      },
+    };
+    expect(
+      activeById(resolveEffectiveWorld(world, makeScenarioAtYear(2012), overrideDelta, 0)),
+    ).toEqual({
+      STL: true,
+      HR1: false,
+      HR2: true,
+      SCH: true,
+      SCO: false,
+      DLY: true,
+    });
+    expect(
+      activeById(resolveEffectiveWorld(world, makeScenarioAtYear(1999), overrideDelta, 0)),
+    ).toEqual({
+      STL: true,
+      HR1: false,
+      HR2: true,
+      SCH: true,
+      SCO: false,
+      DLY: true,
+    });
+  });
+
+  it('handles mid-year lifecycle events, same-year multiple events, same-year bounds with prior reopen, and active=false lifecycle timing', () => {
+    const scenario: ScenarioSeed = {
+      ...createBaseScenarioSeed(),
+      startYear: 1999,
+      startMonthIndex: 11,
+    };
+    const makeAirport = (
+      id: string,
+      openedYear: number | null,
+      closedYear: number | null,
+      active = true,
+    ) => ({
+      id,
+      iata: id,
+      icao: `K${id}`,
+      name: `Airport ${id}`,
+      city: `City ${id}`,
+      countryCode: 'US',
+      lat: 40,
+      lon: -74,
+      elevationFt: 10,
+      maxRunwayFt: 10_000,
+      displayTier: 1 as const,
+      active,
+      minConnectionMinutes: 60,
+      transferFrictionMinutes: 20,
+      openedYear,
+      closedYear,
+    });
+
+    const world = createBaseWorldSeed({
+      airports: [
+        makeAirport('SMY', 2000, 2000, true),
+        makeAirport('PRE', 2000, null, false),
+        makeAirport('PST', 2000, null, false),
+        makeAirport('MID', 1960, 2000, true),
+        makeAirport('OPM', 2000, null, true),
+        makeAirport('MUL', 1960, 2000, true),
+      ],
+      bridges: [],
+      affinities: [],
+      timeline: [
+        {
+          id: 'smy-reopen-1995',
+          year: 1995,
+          monthIndex: 0,
+          targetType: 'airport',
+          targetId: 'SMY',
+          field: 'active',
+          op: 'lifecycle',
+          value: true,
+        },
+        {
+          id: 'pre-open-1995',
+          year: 1995,
+          monthIndex: 0,
+          targetType: 'airport',
+          targetId: 'PRE',
+          field: 'active',
+          op: 'lifecycle',
+          value: true,
+        },
+        {
+          id: 'pst-open-2000',
+          year: 2000,
+          monthIndex: 0,
+          targetType: 'airport',
+          targetId: 'PST',
+          field: 'active',
+          op: 'lifecycle',
+          value: true,
+        },
+        {
+          id: 'mid-extend-2000-jul',
+          year: 2000,
+          monthIndex: 6,
+          targetType: 'airport',
+          targetId: 'MID',
+          field: 'active',
+          op: 'lifecycle',
+          value: true,
+        },
+        {
+          id: 'opm-delay-2000-jul',
+          year: 2000,
+          monthIndex: 6,
+          targetType: 'airport',
+          targetId: 'OPM',
+          field: 'active',
+          op: 'lifecycle',
+          value: false,
+        },
+        {
+          id: 'mul-close-2000-mar',
+          year: 2000,
+          monthIndex: 2,
+          targetType: 'airport',
+          targetId: 'MUL',
+          field: 'active',
+          op: 'lifecycle',
+          value: false,
+        },
+        {
+          id: 'mul-reopen-2000-sep',
+          year: 2000,
+          monthIndex: 8,
+          targetType: 'airport',
+          targetId: 'MUL',
+          field: 'active',
+          op: 'lifecycle',
+          value: true,
+        },
+      ],
+    });
+
+    const activeById = (turn: number) =>
+      Object.fromEntries(
+        resolveEffectiveWorld(world, scenario, EMPTY_WORLD_DELTA, turn).demandInput.airports.map(
+          (a) => [a.id, a.active],
+        ),
+      );
+
+    expect(activeById(0)).toEqual({
+      SMY: true,
+      PRE: true,
+      PST: false,
+      MID: true,
+      OPM: false,
+      MUL: true,
+    });
+    expect(activeById(1)).toEqual({
+      SMY: false,
+      PRE: false,
+      PST: true,
+      MID: false,
+      OPM: true,
+      MUL: false,
+    });
+    expect(activeById(3)).toEqual({
+      SMY: false,
+      PRE: false,
+      PST: true,
+      MID: false,
+      OPM: true,
+      MUL: false,
+    });
+    expect(activeById(6)).toEqual({
+      SMY: false,
+      PRE: false,
+      PST: true,
+      MID: false,
+      OPM: true,
+      MUL: false,
+    });
+    expect(activeById(7)).toEqual({
+      SMY: false,
+      PRE: false,
+      PST: true,
+      MID: true,
+      OPM: false,
+      MUL: false,
+    });
+    expect(activeById(9)).toEqual({
+      SMY: false,
+      PRE: false,
+      PST: true,
+      MID: true,
+      OPM: false,
+      MUL: true,
+    });
   });
 });

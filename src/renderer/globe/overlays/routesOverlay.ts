@@ -16,7 +16,7 @@ import {
   ROUTE_MAX_ARCH_HEIGHT,
   type GlobeRenderState,
   type GlobeViewModel,
-  type RouteArcVM,
+  type RouteCorridorVM,
 } from '@/renderer/types';
 import { isRouteVisible, resolveRouteSlice } from '@/renderer/viewModel';
 
@@ -166,7 +166,7 @@ function createRibbonBaseGeometry(): InstancedBufferGeometry {
 }
 
 function resolveRouteStyle(
-  route: RouteArcVM,
+  route: RouteCorridorVM,
   spilledDemand: number,
   seatsOffered: number,
   state: GlobeRenderState,
@@ -176,11 +176,10 @@ function resolveRouteStyle(
   const isHoveredRoute = state.hovered?.type === 'route' && state.hovered.id === route.id;
   const touchesSelectedAirport =
     state.selected?.type === 'airport' &&
-    (route.originAirportId === state.selected.id ||
-      route.destinationAirportId === state.selected.id);
+    (route.minAirportId === state.selected.id || route.maxAirportId === state.selected.id);
   const touchesHoveredAirport =
     state.hovered?.type === 'airport' &&
-    (route.originAirportId === state.hovered.id || route.destinationAirportId === state.hovered.id);
+    (route.minAirportId === state.hovered.id || route.maxAirportId === state.hovered.id);
 
   const volumeBoost = Math.min(1, seatsOffered / 20_000) * 0.9;
   let halfWidthPx = 1.15 + volumeBoost;
@@ -303,7 +302,7 @@ export function createRoutesOverlay(): GlobeOverlay {
         return;
       }
 
-      const matchingRoutes: RouteArcVM[] = [];
+      const matchingRoutes: RouteCorridorVM[] = [];
       for (const route of vm.routes) {
         if (isRouteVisible(route, state.filters)) {
           matchingRoutes.push(route);

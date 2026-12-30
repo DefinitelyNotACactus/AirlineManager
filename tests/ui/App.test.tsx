@@ -18,12 +18,14 @@ import {
   type OverlayDescriptor,
   type SelectionEntity,
 } from '@/renderer/types';
+import { buildGlobeViewModel } from '@/renderer/viewModel';
 import { App } from '@/ui/App';
 import { getBuildStamp } from '@/ui/buildInfo';
 import { formatInteger, formatMillions, formatPercent } from '@/ui/formatters';
 import {
   EMPTY_ATTRIBUTIONS_MESSAGE,
   HIDDEN_BY_FILTERS_NOTICE,
+  NO_SERVICE_IN_CABIN_NOTICE,
   PREVIEW_TOOLTIP,
   PURE_AIRSIDE_HUB_NOTICE,
   WORLD_LOADING_MESSAGE,
@@ -495,36 +497,44 @@ describe('App Globe HUD', () => {
     expect(gruInspector.textContent).toContain('GRU');
     expect(gruInspector.textContent).toContain('CGH');
     expect(gruInspector.textContent).toContain('VCP');
-    expect(gruInspector.textContent).toContain('Served Routes');
+    expect(gruInspector.textContent).toContain('Served Connections');
 
     harness.emitSelect({ type: 'airport', id: 'DOH' });
     expect(screen.getByTestId('pure-airside-hub-notice').textContent).toBe(PURE_AIRSIDE_HUB_NOTICE);
 
     const turn0 = getTurnPlayerTotals(0);
-    const route = turn0.resolved.demandInput.flightEdges.find(
-      (edge) => edge.airlineId === 'meridian',
-    );
-    expect(route).toBeDefined();
-    if (route === undefined) {
-      return;
-    }
-
     const turnResult = resolveDemandTurn(turn0.resolved.demandInput);
     expect(turnResult.ok).toBe(true);
     if (!turnResult.ok) {
       return;
     }
-    const routeCabin = turnResult.snapshot.flightCabins.find(
-      (entry) => entry.flightEdgeId === route.id && entry.cabin === 'economy',
-    );
+    const vm = buildGlobeViewModel(turn0.resolved, turnResult.snapshot, 0);
+    const route = vm.routes.find((entry) => entry.airlineId === 'meridian');
+    expect(route).toBeDefined();
+    if (route === undefined) {
+      return;
+    }
+    const routeLeg = route.forwardLeg ?? route.reverseLeg;
+    const routeCabin = routeLeg?.cabins.economy;
 
     harness.emitSelect({ type: 'route', id: route.id });
     const routeInspector = screen.getByTestId('inspector-drawer');
-    expect(routeInspector.textContent).toContain(route.originAirportId);
-    expect(routeInspector.textContent).toContain(route.destinationAirportId);
+    expect(routeInspector.textContent).toContain(route.minAirportId);
+    expect(routeInspector.textContent).toContain(route.maxAirportId);
     expect(routeInspector.textContent).toContain('Passenger Mix');
     expect(routeInspector.textContent).toContain('By Segment');
+    expect(routeInspector.textContent).toContain('By Cabin');
     expect(screen.queryByTestId('inspector-hidden-notice')).toBeNull();
+    expect(
+      within(routeInspector).getByRole('button', {
+        name: `Inspect airport ${route.minAirportId}`,
+      }).textContent,
+    ).toBe(route.minAirportId);
+    expect(
+      within(routeInspector).getByRole('button', {
+        name: `Inspect airport ${route.maxAirportId}`,
+      }).textContent,
+    ).toBe(route.maxAirportId);
 
     if (routeCabin !== undefined) {
       fireEvent.change(screen.getByTestId('filter-cabin'), { target: { value: 'economy' } });
@@ -536,6 +546,11 @@ describe('App Globe HUD', () => {
     expect(screen.getByTestId('inspector-hidden-notice').textContent).toBe(
       HIDDEN_BY_FILTERS_NOTICE,
     );
+
+    fireEvent.change(screen.getByTestId('filter-cabin'), { target: { value: 'first' } });
+    if (route.cabins.first === undefined) {
+      expect(routeInspector.textContent).toContain(NO_SERVICE_IN_CABIN_NOTICE);
+    }
   });
 
   it('renders a custom build stamp inside footer when provided', async () => {

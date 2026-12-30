@@ -37,7 +37,7 @@ import {
   type OverlayDescriptor,
   type OverlayVisibility,
   type PointerKind,
-  type RouteArcVM,
+  type RouteCorridorVM,
   type SelectionEntity,
   type TerrainPreset,
   type ViewportSize,
@@ -374,8 +374,8 @@ function measureViewportRect(
 function strokeArcPolyline(
   ctx: CanvasRenderingContext2D,
   frame: ArcFrame,
-  startUnit: RouteArcVM['startUnit'],
-  endUnit: RouteArcVM['endUnit'],
+  startUnit: RouteCorridorVM['startUnit'],
+  endUnit: RouteCorridorVM['endUnit'],
   segments: number,
   laneRank: number,
   baseRadius: number,
@@ -689,11 +689,13 @@ function drawOdDemandLayer(
 
 function drawRouteArc(
   ctx: CanvasRenderingContext2D,
-  route: RouteArcVM,
+  route: RouteCorridorVM,
   state: GlobeRenderState,
-  hasRouteSelection: boolean,
+  hasSelection: boolean,
   selectedRouteId: string | null,
   hoveredRouteId: string | null,
+  selectedAirportId: string | null,
+  hoveredAirportId: string | null,
   basis: CameraBasis,
   viewport: ViewportSize,
 ): void {
@@ -708,20 +710,36 @@ function drawRouteArc(
 
   const isSelected = route.id === selectedRouteId;
   const isHovered = route.id === hoveredRouteId;
+  const touchesSelectedAirport =
+    selectedAirportId !== null &&
+    (route.minAirportId === selectedAirportId || route.maxAirportId === selectedAirportId);
+  const touchesHoveredAirport =
+    hoveredAirportId !== null &&
+    (route.minAirportId === hoveredAirportId || route.maxAirportId === hoveredAirportId);
+
+  const volumeFactor = Math.min(1, slice.seatsOffered / 20_000);
+  let lineWidth = 1.2 + volumeFactor * 1.4;
+  let alpha = slice.spilledDemand > 0 ? 0.92 : 0.78;
+
   if (isSelected) {
-    ctx.globalAlpha = 1;
-    ctx.lineWidth = 3;
+    lineWidth += 1.4;
+    alpha = 1;
   } else if (isHovered) {
-    ctx.globalAlpha = 0.96;
-    ctx.lineWidth = 2.4;
-  } else if (hasRouteSelection) {
-    ctx.globalAlpha = 0.28;
-    ctx.lineWidth = 1.2;
-  } else {
-    ctx.globalAlpha = 0.85;
-    ctx.lineWidth = 1.6;
+    lineWidth += 0.8;
+    alpha = 0.96;
+  } else if (touchesSelectedAirport) {
+    lineWidth += 0.5;
+    alpha = 0.92;
+  } else if (touchesHoveredAirport) {
+    lineWidth += 0.3;
+    alpha = 0.88;
+  } else if (hasSelection) {
+    lineWidth = 1.2;
+    alpha = 0.28;
   }
 
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = lineWidth;
   ctx.strokeStyle = colorHexToCss(slice.colorHex);
   strokeArcPolyline(
     ctx,
@@ -751,9 +769,11 @@ function drawRoutesLayer(
 
   const selectedRouteId = getRouteId(state.selected);
   const hoveredRouteId = getRouteId(state.hovered);
-  const hasRouteSelection = selectedRouteId !== null;
-  let hoveredRoute: RouteArcVM | null = null;
-  let selectedRoute: RouteArcVM | null = null;
+  const selectedAirportId = getAirportId(state.selected);
+  const hoveredAirportId = getAirportId(state.hovered);
+  const hasSelection = state.selected !== null;
+  let hoveredRoute: RouteCorridorVM | null = null;
+  let selectedRoute: RouteCorridorVM | null = null;
 
   ctx.save();
   ctx.lineCap = 'round';
@@ -772,9 +792,11 @@ function drawRoutesLayer(
       ctx,
       route,
       state,
-      hasRouteSelection,
+      hasSelection,
       selectedRouteId,
       hoveredRouteId,
+      selectedAirportId,
+      hoveredAirportId,
       basis,
       viewport,
     );
@@ -785,9 +807,11 @@ function drawRoutesLayer(
       ctx,
       hoveredRoute,
       state,
-      hasRouteSelection,
+      hasSelection,
       selectedRouteId,
       hoveredRouteId,
+      selectedAirportId,
+      hoveredAirportId,
       basis,
       viewport,
     );
@@ -797,9 +821,11 @@ function drawRoutesLayer(
       ctx,
       selectedRoute,
       state,
-      hasRouteSelection,
+      hasSelection,
       selectedRouteId,
       hoveredRouteId,
+      selectedAirportId,
+      hoveredAirportId,
       basis,
       viewport,
     );

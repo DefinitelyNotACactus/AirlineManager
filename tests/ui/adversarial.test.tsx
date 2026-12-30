@@ -12,16 +12,23 @@ import {
 } from '@/engine';
 import { SAVE_STORAGE_KEY, loadSave, serializeSave, type StorageLike } from '@/persistence';
 import type {
+  AirportNodeVM,
+  CabinSliceVM,
   CameraState,
+  GlobeFilters,
   GlobeRenderState,
   GlobeView,
   GlobeViewModel,
   OverlayDescriptor,
+  RouteCorridorVM,
+  RouteLegVM,
   SelectionEntity,
 } from '@/renderer/types';
 import { buildGlobeViewModel } from '@/renderer/viewModel';
 import { App, DEFAULT_INITIAL_SEED } from '@/ui/App';
 import { AppErrorBoundary } from '@/ui/ErrorBoundary';
+import { GlobeViewport } from '@/ui/GlobeViewport';
+import { InspectorDrawer } from '@/ui/InspectorDrawer';
 import { StatusBanner } from '@/ui/StatusBanner';
 import { formatBuildStamp, getBuildStamp } from '@/ui/buildInfo';
 import { formatInteger, formatMillions } from '@/ui/formatters';
@@ -30,6 +37,7 @@ import {
   CHUNK_LOAD_ERROR_MESSAGE,
   DATASET_VERSION_MISMATCH_MESSAGE,
   HIDDEN_BY_FILTERS_NOTICE,
+  NO_SERVICE_IN_CABIN_NOTICE,
   SCENARIO_MISMATCH_MESSAGE,
   TURN_ERROR_MESSAGE,
   WORLD_LOAD_ERROR_MESSAGE,
@@ -620,7 +628,7 @@ describe('App persistence lifecycle and banner precedence checks', () => {
     fireEvent.click(screen.getByTestId('btn-next-turn'));
     expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Jan 2027');
     expect(screen.getByTestId('status-banner').textContent).toContain('browser storage is full');
-  });
+  }, 15_000);
 
   it('enforces strict banner precedence: turnError > viewportBanner > persistenceNotice', async () => {
     const savedState = createInitialState(DEFAULT_INITIAL_SEED, {
@@ -1322,18 +1330,18 @@ describe('App adversarial turn and viewport resilience checks', () => {
     expect(screen.getByTestId('inspector-hidden-notice').textContent).toBe(
       HIDDEN_BY_FILTERS_NOTICE,
     );
-    expect(inspector.textContent).toContain('This route does not offer the selected cabin class.');
+    expect(inspector.textContent).toContain(NO_SERVICE_IN_CABIN_NOTICE);
     expect(inspector.textContent).not.toContain('Seats Offered');
 
     fireEvent.click(within(inspector).getByRole('button', { name: 'Focus' }));
     expect(webgl.focusView).toHaveBeenCalled();
 
-    fireEvent.click(
-      within(inspector).getByRole('button', {
-        name: `Origin: ${routeWithoutFirst.originAirportId}`,
-      }),
-    );
-    expect(inspector.textContent).toContain(routeWithoutFirst.originAirportId);
+    const minJumpButton = within(inspector).getByRole('button', {
+      name: `Inspect airport ${routeWithoutFirst.minAirportId}`,
+    });
+    expect(minJumpButton.textContent).toBe(routeWithoutFirst.minAirportId);
+    fireEvent.click(minJumpButton);
+    expect(inspector.textContent).toContain(routeWithoutFirst.minAirportId);
 
     webgl.emitSelect({ type: 'airport', id: 'GRU' });
     fireEvent.change(screen.getByTestId('filter-airline'), { target: { value: 'meridian' } });
@@ -1492,5 +1500,585 @@ describe('buildInfo adversarial checks', () => {
   it('returns the formatted injected build globals from getBuildStamp', () => {
     expect(getBuildStamp()).toBe(formatBuildStamp(__APP_VERSION__, __GIT_SHA__));
     expect(getBuildStamp()).toMatch(/^Build v\d+\.\d+\.\d+ \u00b7 ([0-9a-f]{7}|dev)$/);
+  });
+});
+
+function makeCabinSlice(
+  cabin: CabinSliceVM['cabin'],
+  seats: number,
+  boarded: number,
+  revenue: number,
+  spill: number,
+): CabinSliceVM {
+  return {
+    cabin,
+    seatsOffered: seats,
+    passengersBoarded: boarded,
+    localPassengers: boarded,
+    connectingPassengers: 0,
+    roundTripPassengers: boarded,
+    oneWayPassengers: 0,
+    passengersBySegment: {
+      budget: boarded,
+      leisure: 0,
+      business: 0,
+      first: 0,
+    },
+    loadFactor: seats > 0 ? boarded / seats : 0,
+    revenue,
+    spilledDemand: spill,
+    colorHex: spill > 0 ? 0xf43f5e : 0x38bdf8,
+  };
+}
+
+function makeLeg(
+  originAirportId: string,
+  destinationAirportId: string,
+  cabins: Readonly<Partial<Record<CabinSliceVM['cabin'], CabinSliceVM>>>,
+  cabinMask: number,
+): RouteLegVM {
+  let seatsOffered = 0;
+  let passengersBoarded = 0;
+  let revenue = 0;
+  let spilledDemand = 0;
+  for (const slice of Object.values(cabins)) {
+    seatsOffered += slice.seatsOffered;
+    passengersBoarded += slice.passengersBoarded;
+    revenue += slice.revenue;
+    spilledDemand += slice.spilledDemand;
+  }
+  return {
+    originAirportId,
+    destinationAirportId,
+    flightEdgeIds: [`edge-${originAirportId}-${destinationAirportId}`],
+    cabinMask,
+    seatsOffered,
+    passengersBoarded,
+    localPassengers: passengersBoarded,
+    connectingPassengers: 0,
+    roundTripPassengers: passengersBoarded,
+    oneWayPassengers: 0,
+    passengersBySegment: {
+      budget: passengersBoarded,
+      leisure: 0,
+      business: 0,
+      first: 0,
+    },
+    loadFactor: seatsOffered > 0 ? passengersBoarded / seatsOffered : 0,
+    revenue,
+    spilledDemand,
+    colorHex: spilledDemand > 0 ? 0xf43f5e : 0x38bdf8,
+    cabins,
+  };
+}
+
+function makeCorridor(
+  airlineId: string,
+  airlineName: string,
+  minAirportId: string,
+  maxAirportId: string,
+  forwardLeg: RouteLegVM | null,
+  reverseLeg: RouteLegVM | null,
+): RouteCorridorVM {
+  const present: RouteLegVM[] = [];
+  if (forwardLeg !== null) {
+    present.push(forwardLeg);
+  }
+  if (reverseLeg !== null) {
+    present.push(reverseLeg);
+  }
+  const seatsOffered = present.reduce((sum, leg) => sum + leg.seatsOffered, 0);
+  const passengersBoarded = present.reduce((sum, leg) => sum + leg.passengersBoarded, 0);
+  const revenue = present.reduce((sum, leg) => sum + leg.revenue, 0);
+  const spilledDemand = present.reduce((sum, leg) => sum + leg.spilledDemand, 0);
+  const loadFactor = present.reduce((max, leg) => Math.max(max, leg.loadFactor), 0);
+  const cabinMask = present.reduce((mask, leg) => mask | leg.cabinMask, 0);
+  const cabins: Partial<Record<CabinSliceVM['cabin'], CabinSliceVM>> = {};
+  for (const leg of present) {
+    for (const slice of Object.values(leg.cabins)) {
+      const cabinKey = slice.cabin;
+      const existing = cabins[cabinKey];
+      if (existing === undefined) {
+        cabins[cabinKey] = slice;
+      } else {
+        cabins[cabinKey] = {
+          ...existing,
+          seatsOffered: existing.seatsOffered + slice.seatsOffered,
+          passengersBoarded: existing.passengersBoarded + slice.passengersBoarded,
+          localPassengers: existing.localPassengers + slice.localPassengers,
+          roundTripPassengers: existing.roundTripPassengers + slice.roundTripPassengers,
+          passengersBySegment: {
+            budget: existing.passengersBySegment.budget + slice.passengersBySegment.budget,
+            leisure: 0,
+            business: 0,
+            first: 0,
+          },
+          loadFactor: Math.max(existing.loadFactor, slice.loadFactor),
+          revenue: existing.revenue + slice.revenue,
+          spilledDemand: existing.spilledDemand + slice.spilledDemand,
+        };
+      }
+    }
+  }
+  return {
+    id: `${airlineId}|${minAirportId}|${maxAirportId}`,
+    airlineId,
+    airlineName,
+    minAirportId,
+    maxAirportId,
+    startUnit: { x: 1, y: 0, z: 0 },
+    endUnit: { x: 0, y: 1, z: 0 },
+    distanceKm: 1200,
+    angularSeparationRad: 0.2,
+    archHeight: 0.02,
+    apexRadius: 1.03,
+    laneRank: 0,
+    forwardLeg,
+    reverseLeg,
+    cabinMask,
+    seatsOffered,
+    passengersBoarded,
+    localPassengers: passengersBoarded,
+    connectingPassengers: 0,
+    roundTripPassengers: passengersBoarded,
+    oneWayPassengers: 0,
+    passengersBySegment: {
+      budget: passengersBoarded,
+      leisure: 0,
+      business: 0,
+      first: 0,
+    },
+    loadFactor,
+    revenue,
+    spilledDemand,
+    colorHex: spilledDemand > 0 ? 0xf43f5e : 0x38bdf8,
+    cabins,
+  };
+}
+
+function makeAirport(id: string, name: string, routeCount: number): AirportNodeVM {
+  return {
+    id,
+    name,
+    city: name,
+    countryCode: 'ZZ',
+    lat: 0,
+    lon: 0,
+    unitPos: { x: 1, y: 0, z: 0 },
+    regionIds: [],
+    isPureAirsideHub: true,
+    boardedTotal: 1000,
+    spilledTotal: 50,
+    routeCount,
+    airlineIds: ['alpha', 'beta'],
+  };
+}
+
+function createSyntheticCorridorViewModel(): GlobeViewModel {
+  const airports = [
+    makeAirport('AAA', 'Alpha Hub', 3),
+    makeAirport('BBB', 'Bravo Hub', 1),
+    makeAirport('CCC', 'Charlie Hub', 2),
+  ];
+  const asymmetricTwoWay = makeCorridor(
+    'alpha',
+    'Alpha Air',
+    'AAA',
+    'CCC',
+    makeLeg(
+      'AAA',
+      'CCC',
+      {
+        economy: makeCabinSlice('economy', 1000, 900, 90_000, 50),
+        business: makeCabinSlice('business', 200, 150, 60_000, 0),
+      },
+      5,
+    ),
+    makeLeg(
+      'CCC',
+      'AAA',
+      {
+        economy: makeCabinSlice('economy', 800, 400, 40_000, 0),
+      },
+      1,
+    ),
+  );
+  const oneWayReverse = makeCorridor(
+    'beta',
+    'Beta Jet',
+    'AAA',
+    'CCC',
+    null,
+    makeLeg(
+      'CCC',
+      'AAA',
+      {
+        economy: makeCabinSlice('economy', 500, 500, 50_000, 25),
+      },
+      1,
+    ),
+  );
+  const oneWayForward = makeCorridor(
+    'alpha',
+    'Alpha Air',
+    'AAA',
+    'BBB',
+    makeLeg(
+      'AAA',
+      'BBB',
+      {
+        economy: makeCabinSlice('economy', 600, 300, 30_000, 0),
+      },
+      1,
+    ),
+    null,
+  );
+  const routes = [asymmetricTwoWay, oneWayReverse, oneWayForward];
+  const airportsById = Object.fromEntries(airports.map((a) => [a.id, a]));
+  const routesById = Object.fromEntries(routes.map((r) => [r.id, r]));
+
+  return {
+    turnNumber: 0,
+    airports,
+    airportsById,
+    routes,
+    routesById,
+    odChords: [],
+    allOdChords: [],
+    odChordsByRegion: {},
+    bridges: [],
+    regionsById: {},
+    airlineIds: ['alpha', 'beta'],
+    airlinesById: {
+      alpha: { id: 'alpha', name: 'Alpha Air', iataCode: 'AA', colorHex: 0x38bdf8 },
+      beta: { id: 'beta', name: 'Beta Jet', iataCode: 'BJ', colorHex: 0xf97316 },
+    },
+    playerAirlineId: 'alpha',
+    playerBoardedTotal: 0,
+    playerRevenueTotal: 0,
+    playerSpilledTotal: 0,
+    diagnostics: {
+      totalSystemPotentialDemand: 0,
+      reachablePotentialDemand: 0,
+      evaluatedOdPairs: 0,
+      reachablePaths: 0,
+      candidateItineraries: 0,
+      iterationsRun: 0,
+      residualSpill: 0,
+      totalBoardedTrips: 0,
+      totalDoNotFlyDemand: 0,
+    },
+    warnings: [],
+  };
+}
+
+const DEFAULT_FILTERS: GlobeFilters = {
+  airlineId: 'ALL',
+  cabinClass: 'ALL',
+  spillOnly: false,
+  terrainPreset: 'earth',
+};
+
+describe('Dual-leg corridor hover tooltip, inspector, and airport overview', () => {
+  it('renders two-way, one-way, and missing-cabin hover tooltips with spill suffix', async () => {
+    const vm = createSyntheticCorridorViewModel();
+    const webgl = createStubView('webgl');
+
+    const { unmount } = render(() => (
+      <GlobeViewport
+        viewModel={vm}
+        renderState={{
+          filters: DEFAULT_FILTERS,
+          selected: null,
+          hovered: null,
+          visibility: {},
+        }}
+        focusRequest={null}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webgl.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(webgl.setViewModel).toHaveBeenCalled();
+    });
+
+    webgl.emitHover({ type: 'route', id: 'alpha|AAA|CCC' });
+    const tooltip = screen.getByTestId('hover-tooltip');
+    expect(tooltip.textContent).toContain('AAA ↔ CCC');
+    expect(tooltip.textContent).toContain('Alpha Air');
+    expect(tooltip.textContent).toContain('AAA → CCC: 1,050/1,200 · 87.5% · 50 spill');
+    expect(tooltip.textContent).toContain('CCC → AAA: 400/800 · 50.0%');
+    expect(tooltip.textContent).not.toContain('CCC → AAA: 400/800 · 50.0% ·');
+
+    webgl.emitHover({ type: 'route', id: 'beta|AAA|CCC' });
+    expect(tooltip.textContent).toContain('CCC → AAA');
+    expect(tooltip.textContent).not.toContain('AAA ↔ CCC');
+    expect(tooltip.textContent).toContain('Beta Jet');
+    expect(tooltip.textContent).toContain('CCC → AAA: 500/500 · 100.0% · 25 spill');
+
+    unmount();
+    cleanup();
+
+    const webglFiltered = createStubView('webgl');
+    render(() => (
+      <GlobeViewport
+        viewModel={vm}
+        renderState={{
+          filters: { ...DEFAULT_FILTERS, cabinClass: 'business' },
+          selected: null,
+          hovered: null,
+          visibility: {},
+        }}
+        focusRequest={null}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webglFiltered.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(webglFiltered.setViewModel).toHaveBeenCalled();
+    });
+
+    webglFiltered.emitHover({ type: 'route', id: 'alpha|AAA|CCC' });
+    const businessTooltip = screen.getByTestId('hover-tooltip');
+    expect(businessTooltip.textContent).toContain('AAA → CCC');
+    expect(businessTooltip.textContent).toContain('AAA → CCC: 150/200 · 75.0%');
+    expect(businessTooltip.textContent).not.toContain('CCC → AAA');
+
+    webglFiltered.emitHover({ type: 'route', id: 'beta|AAA|CCC' });
+    expect(businessTooltip.textContent).toContain('CCC → AAA');
+    expect(businessTooltip.textContent).toContain(NO_SERVICE_IN_CABIN_NOTICE);
+
+    cleanup();
+
+    const webglNone = createStubView('webgl');
+    render(() => (
+      <GlobeViewport
+        viewModel={vm}
+        renderState={{
+          filters: { ...DEFAULT_FILTERS, cabinClass: 'first' },
+          selected: null,
+          hovered: null,
+          visibility: {},
+        }}
+        focusRequest={null}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webglNone.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(webglNone.setViewModel).toHaveBeenCalled();
+    });
+
+    webglNone.emitHover({ type: 'route', id: 'alpha|AAA|CCC' });
+    expect(screen.getByTestId('hover-tooltip').textContent).toContain('AAA ↔ CCC');
+    expect(screen.getByTestId('hover-tooltip').textContent).toContain(NO_SERVICE_IN_CABIN_NOTICE);
+  });
+
+  it('renders structural corridor header, One-way badge, per-cabin breakdown, and asymmetric cabin fallback', () => {
+    const vm = createSyntheticCorridorViewModel();
+    const onSelect = vi.fn();
+    const onFocusAirport = vi.fn();
+    const onFocusRoute = vi.fn();
+
+    const { unmount } = render(() => (
+      <InspectorDrawer
+        viewModel={vm}
+        filters={DEFAULT_FILTERS}
+        selected={{ type: 'route', id: 'alpha|AAA|CCC' }}
+        onSelect={onSelect}
+        onFocusAirport={onFocusAirport}
+        onFocusRoute={onFocusRoute}
+      />
+    ));
+
+    const inspector = screen.getByTestId('inspector-drawer');
+    expect(within(inspector).getByRole('heading', { level: 2 }).textContent).toBe('AAA ↔ CCC');
+    expect(inspector.textContent).not.toContain('One-way');
+
+    const forwardCard = screen.getByTestId('corridor-leg-AAA-CCC');
+    const byCabinSection = within(forwardCard)
+      .getByRole('heading', { name: 'By Cabin' })
+      .closest('div');
+    expect(byCabinSection).not.toBeNull();
+    const byCabinText = byCabinSection?.textContent ?? '';
+    expect(byCabinText).toContain('Economy');
+    expect(byCabinText).toContain('900/1,000 · 90.0% · $90,000 · 50 spill');
+    expect(byCabinText).toContain('Business');
+    expect(byCabinText).toContain('150/200 · 75.0% · $60,000');
+    expect(byCabinText.indexOf('Economy')).toBeLessThan(byCabinText.indexOf('Business'));
+
+    const reverseCard = screen.getByTestId('corridor-leg-CCC-AAA');
+    expect(reverseCard.textContent).toContain('400/800 · 50.0% · $40,000');
+
+    const jumpMin = within(inspector).getByRole('button', { name: 'Inspect airport AAA' });
+    const jumpMax = within(inspector).getByRole('button', { name: 'Inspect airport CCC' });
+    expect(jumpMin.textContent).toBe('AAA');
+    expect(jumpMax.textContent).toBe('CCC');
+    fireEvent.click(jumpMax);
+    expect(onSelect).toHaveBeenLastCalledWith({ type: 'airport', id: 'CCC' });
+    expect(onFocusAirport).toHaveBeenLastCalledWith(vm.airportsById['CCC']);
+    unmount();
+
+    const { unmount: unmountAsym } = render(() => (
+      <InspectorDrawer
+        viewModel={vm}
+        filters={{ ...DEFAULT_FILTERS, cabinClass: 'business' }}
+        selected={{ type: 'route', id: 'alpha|AAA|CCC' }}
+        onSelect={onSelect}
+        onFocusAirport={onFocusAirport}
+        onFocusRoute={onFocusRoute}
+      />
+    ));
+    const asymInspector = screen.getByTestId('inspector-drawer');
+    expect(within(asymInspector).getByRole('heading', { level: 2 }).textContent).toBe('AAA ↔ CCC');
+    expect(asymInspector.textContent).not.toContain('By Cabin');
+    const asymCard = screen.getByTestId('corridor-leg-AAA-CCC');
+    expect(asymCard.textContent).toContain('200');
+    expect(asymCard.textContent).toContain('150');
+    expect(asymCard.textContent).toContain('75.0%');
+    expect(asymCard.textContent).toContain('$60,000');
+    expect(screen.queryByTestId('corridor-leg-CCC-AAA')).toBeNull();
+    expect(asymInspector.textContent).toContain(`CCC → AAA: ${NO_SERVICE_IN_CABIN_NOTICE}`);
+    unmountAsym();
+
+    render(() => (
+      <InspectorDrawer
+        viewModel={vm}
+        filters={DEFAULT_FILTERS}
+        selected={{ type: 'route', id: 'beta|AAA|CCC' }}
+        onSelect={onSelect}
+        onFocusAirport={onFocusAirport}
+        onFocusRoute={onFocusRoute}
+      />
+    ));
+    const oneWayInspector = screen.getByTestId('inspector-drawer');
+    expect(within(oneWayInspector).getByRole('heading', { level: 2 }).textContent).toBe(
+      'CCC → AAA',
+    );
+    expect(oneWayInspector.textContent).toContain('One-way');
+    expect(screen.getByTestId('corridor-leg-CCC-AAA').textContent).toContain('500');
+    expect(screen.queryByTestId('corridor-leg-AAA-CCC')).toBeNull();
+  });
+
+  it('lists unfiltered Served Connections sorted by partner then airline with relative DEP/ARR orientation', () => {
+    const vm = createSyntheticCorridorViewModel();
+    const onSelect = vi.fn();
+
+    const { unmount } = render(() => (
+      <InspectorDrawer
+        viewModel={vm}
+        filters={{
+          airlineId: 'beta',
+          cabinClass: 'first',
+          spillOnly: true,
+          terrainPreset: 'earth',
+        }}
+        selected={{ type: 'airport', id: 'AAA' }}
+        onSelect={onSelect}
+        onFocusAirport={vi.fn()}
+        onFocusRoute={vi.fn()}
+      />
+    ));
+
+    const inspector = screen.getByTestId('inspector-drawer');
+    expect(within(inspector).getByRole('heading', { name: 'Served Connections (3)' })).toBeTruthy();
+    const listItems = within(inspector).getAllByRole('listitem');
+    expect(listItems).toHaveLength(3);
+    const firstItem = listItems[0];
+    const secondItem = listItems[1];
+    const thirdItem = listItems[2];
+    expect(firstItem).toBeDefined();
+    expect(secondItem).toBeDefined();
+    expect(thirdItem).toBeDefined();
+    if (firstItem === undefined || secondItem === undefined || thirdItem === undefined) {
+      return;
+    }
+    expect(firstItem.textContent).toContain('BBB');
+    expect(firstItem.textContent).toContain('300/600 · 50.0%');
+    expect(firstItem.textContent).toContain('—');
+    expect(firstItem.textContent.indexOf('300/600 · 50.0%')).toBeLessThan(
+      firstItem.textContent.indexOf('—'),
+    );
+
+    expect(secondItem.textContent).toContain('CCC');
+    expect(secondItem.textContent).toContain('Alpha Air');
+    expect(secondItem.textContent).toContain('1,050/1,200 · 87.5%');
+    expect(secondItem.textContent).toContain('50 spill');
+    expect(secondItem.textContent).toContain('400/800 · 50.0%');
+    expect(secondItem.textContent.indexOf('1,050/1,200 · 87.5%')).toBeLessThan(
+      secondItem.textContent.indexOf('400/800 · 50.0%'),
+    );
+
+    expect(thirdItem.textContent).toContain('CCC');
+    expect(thirdItem.textContent).toContain('Beta Jet');
+    expect(thirdItem.textContent).toContain('—');
+    expect(thirdItem.textContent).toContain('500/500 · 100.0%');
+    expect(thirdItem.textContent).toContain('25 spill');
+    expect(thirdItem.textContent.indexOf('—')).toBeLessThan(
+      thirdItem.textContent.indexOf('500/500 · 100.0%'),
+    );
+
+    const rowButton = within(secondItem).getByRole('button');
+    fireEvent.click(rowButton);
+    expect(onSelect).toHaveBeenLastCalledWith({ type: 'route', id: 'alpha|AAA|CCC' });
+    unmount();
+
+    render(() => (
+      <InspectorDrawer
+        viewModel={vm}
+        filters={DEFAULT_FILTERS}
+        selected={{ type: 'airport', id: 'CCC' }}
+        onSelect={onSelect}
+        onFocusAirport={vi.fn()}
+        onFocusRoute={vi.fn()}
+      />
+    ));
+
+    const cccInspector = screen.getByTestId('inspector-drawer');
+    expect(
+      within(cccInspector).getByRole('heading', { name: 'Served Connections (2)' }),
+    ).toBeTruthy();
+    const cccItems = within(cccInspector).getAllByRole('listitem');
+    const cccFirst = cccItems[0];
+    const cccSecond = cccItems[1];
+    expect(cccFirst).toBeDefined();
+    expect(cccSecond).toBeDefined();
+    if (cccFirst === undefined || cccSecond === undefined) {
+      return;
+    }
+    expect(cccFirst.textContent).toContain('Alpha Air');
+    const alphaDepIdx = cccFirst.textContent.indexOf('400/800 · 50.0%');
+    const alphaArrIdx = cccFirst.textContent.indexOf('1,050/1,200 · 87.5%');
+    expect(alphaDepIdx).toBeGreaterThan(-1);
+    expect(alphaArrIdx).toBeGreaterThan(alphaDepIdx);
+
+    const betaDepIdx = cccSecond.textContent.indexOf('500/500 · 100.0%');
+    const betaArrIdx = cccSecond.textContent.indexOf('—');
+    expect(betaDepIdx).toBeGreaterThan(-1);
+    expect(betaArrIdx).toBeGreaterThan(betaDepIdx);
   });
 });

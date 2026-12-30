@@ -146,12 +146,31 @@ export interface AirportNodeVM {
   readonly airlineIds: readonly string[];
 }
 
-export interface RouteArcVM {
+export interface RouteLegVM {
+  readonly originAirportId: string;
+  readonly destinationAirportId: string;
+  readonly flightEdgeIds: readonly string[];
+  readonly cabinMask: number;
+  readonly seatsOffered: number;
+  readonly passengersBoarded: number;
+  readonly localPassengers: number;
+  readonly connectingPassengers: number;
+  readonly roundTripPassengers: number;
+  readonly oneWayPassengers: number;
+  readonly passengersBySegment: Readonly<Record<PassengerSegment, number>>;
+  readonly loadFactor: number;
+  readonly revenue: number;
+  readonly spilledDemand: number;
+  readonly colorHex: number;
+  readonly cabins: Readonly<Partial<Record<CabinClass, CabinSliceVM>>>;
+}
+
+export interface RouteCorridorVM {
   readonly id: string;
   readonly airlineId: string;
   readonly airlineName: string;
-  readonly originAirportId: string;
-  readonly destinationAirportId: string;
+  readonly minAirportId: string;
+  readonly maxAirportId: string;
   readonly startUnit: Vec3;
   readonly endUnit: Vec3;
   readonly distanceKm: number;
@@ -159,6 +178,8 @@ export interface RouteArcVM {
   readonly archHeight: number;
   readonly apexRadius: number;
   readonly laneRank: number;
+  readonly forwardLeg: RouteLegVM | null;
+  readonly reverseLeg: RouteLegVM | null;
   readonly cabinMask: number;
   readonly seatsOffered: number;
   readonly passengersBoarded: number;
@@ -212,8 +233,8 @@ export interface GlobeViewModel {
   readonly turnNumber: number;
   readonly airports: readonly AirportNodeVM[];
   readonly airportsById: Readonly<Record<string, AirportNodeVM>>;
-  readonly routes: readonly RouteArcVM[];
-  readonly routesById: Readonly<Record<string, RouteArcVM>>;
+  readonly routes: readonly RouteCorridorVM[];
+  readonly routesById: Readonly<Record<string, RouteCorridorVM>>;
   readonly odChords: readonly OdChordVM[];
   readonly allOdChords: readonly OdChordVM[];
   readonly odChordsByRegion: Readonly<Record<string, readonly OdChordVM[]>>;

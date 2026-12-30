@@ -14,6 +14,8 @@ export const PURE_AIRSIDE_HUB_NOTICE = 'Pure airside connecting hub (no local gr
 
 export const HIDDEN_BY_FILTERS_NOTICE = 'Hidden by current filters';
 
+export const NO_SERVICE_IN_CABIN_NOTICE = 'No service in selected cabin.';
+
 export const WORLD_LOADING_MESSAGE = 'Loading world data...';
 
 export const WORLD_UNAVAILABLE_MESSAGE = 'World data is currently unavailable.';

@@ -46,7 +46,8 @@ interface PathGraphIndex {
   readonly outgoingEdgesByAirport: ReadonlyMap<string, readonly ResolvedFlightEdge[]>;
   readonly originBridgesByRegion: ReadonlyMap<string, readonly ResolvedOriginBridge[]>;
   readonly destBridgesByAirport: ReadonlyMap<string, readonly ResolvedDestBridge[]>;
-  readonly bridgedRegions: readonly RegionNode[];
+  readonly servedOriginRegions: readonly RegionNode[];
+  readonly servedDestRegions: readonly RegionNode[];
 }
 
 interface EmitPathParams {
@@ -153,6 +154,7 @@ function buildPathGraphIndex(input: NormalizedDemandInput): PathGraphIndex {
   }
 
   const outgoingEdgesByAirport = new Map<string, ResolvedFlightEdge[]>();
+  const incomingAirportIds = new Set<string>();
   for (const edge of input.flightEdges) {
     const originAirport = activeAirportById.get(edge.originAirportId);
     const destinationAirport = activeAirportById.get(edge.destinationAirportId);
@@ -165,6 +167,7 @@ function buildPathGraphIndex(input: NormalizedDemandInput): PathGraphIndex {
       destinationAirport,
       flightDistanceKm,
     });
+    incomingAirportIds.add(edge.destinationAirportId);
   }
   for (const edges of outgoingEdgesByAirport.values()) {
     edges.sort((a, b) => compareUtf16(a.edge.id, b.edge.id));
@@ -188,27 +191,44 @@ function buildPathGraphIndex(input: NormalizedDemandInput): PathGraphIndex {
     bridges.sort((a, b) => compareUtf16(a.bridge.regionId, b.bridge.regionId));
   }
 
-  const bridgedRegions: RegionNode[] = [];
-  for (const regionId of originBridgesByRegion.keys()) {
+  const servedOriginRegions: RegionNode[] = [];
+  for (const [regionId, bridges] of originBridgesByRegion) {
+    if (!bridges.some((entry) => outgoingEdgesByAirport.has(entry.bridge.airportId))) {
+      continue;
+    }
     const region = regionById.get(regionId);
     if (region !== undefined) {
-      bridgedRegions.push(region);
+      servedOriginRegions.push(region);
     }
   }
-  bridgedRegions.sort((a, b) => compareUtf16(a.id, b.id));
+  servedOriginRegions.sort((a, b) => compareUtf16(a.id, b.id));
+
+  const servedDestRegionMap = new Map<string, RegionNode>();
+  for (const airportId of incomingAirportIds) {
+    const destBridges = destBridgesByAirport.get(airportId);
+    if (destBridges === undefined) {
+      continue;
+    }
+    for (const entry of destBridges) {
+      servedDestRegionMap.set(entry.region.id, entry.region);
+    }
+  }
+  const servedDestRegions = Array.from(servedDestRegionMap.values());
+  servedDestRegions.sort((a, b) => compareUtf16(a.id, b.id));
 
   return {
     airlineToAlliance,
     outgoingEdgesByAirport,
     originBridgesByRegion,
     destBridgesByAirport,
-    bridgedRegions,
+    servedOriginRegions,
+    servedDestRegions,
   };
 }
 
 function computeOriginBounds(
   originRegion: RegionNode,
-  bridgedRegions: readonly RegionNode[],
+  servedDestRegions: readonly RegionNode[],
   distanceCache: Map<string, Map<string, number>>,
   eraConfig: EraConfig,
 ): OriginBounds {
@@ -216,7 +236,7 @@ function computeOriginBounds(
   let maxElapsedCap = 0;
   let hasUltraRemoteDest = false;
 
-  for (const destRegion of bridgedRegions) {
+  for (const destRegion of servedDestRegions) {
     if (destRegion.id === originRegion.id) {
       continue;
     }
@@ -369,10 +389,10 @@ export function discoverPhysicalPaths(input: NormalizedDemandInput): readonly Ph
   const distanceCache = new Map<string, Map<string, number>>();
   const results: PhysicalPath[] = [];
 
-  for (const originRegion of index.bridgedRegions) {
+  for (const originRegion of index.servedOriginRegions) {
     const bounds = computeOriginBounds(
       originRegion,
-      index.bridgedRegions,
+      index.servedDestRegions,
       distanceCache,
       eraConfig,
     );

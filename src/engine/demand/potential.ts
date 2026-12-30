@@ -72,14 +72,12 @@ function buildSegmentTripDemand(
   return { total: roundTrip + oneWay, roundTrip, oneWay };
 }
 
-export function computeOdPotentialDemand(
+function computeTotalDemandFromDistance(
   origin: RegionNode,
   destination: RegionNode,
+  effectiveDistanceKm: number,
   affinity?: RegionAffinity,
-): OdPotentialMarket {
-  const distanceKm = computeDistanceKm(origin, destination);
-  const effectiveDistanceKm = Math.max(distanceKm, MIN_GRAVITY_DISTANCE_KM);
-
+): number {
   const originPopFactor = Math.pow(
     origin.population / POPULATION_SCALE,
     ORIGIN_POPULATION_EXPONENT,
@@ -95,8 +93,6 @@ export function computeOdPotentialDemand(
 
   const tourismSignal = destination.tourismAppeal;
   const businessSignal = (origin.businessIndex + destination.businessIndex) / 2;
-  const signalSum = businessSignal + tourismSignal;
-  const businessBalance = signalSum > 0 ? businessSignal / signalSum : 0.5;
   const appealFactor =
     BASELINE_APPEAL + INDEX_APPEAL_WEIGHT * (0.5 * businessSignal + 0.5 * tourismSignal);
 
@@ -106,7 +102,7 @@ export function computeOdPotentialDemand(
     DISTANCE_DECAY_EXPONENT,
   );
 
-  const totalDemand =
+  return (
     BASE_DEMAND_SCALE *
     originPopFactor *
     destPopFactor *
@@ -114,7 +110,37 @@ export function computeOdPotentialDemand(
     appealFactor *
     affinityMultiplier *
     destination.seasonalityFactor *
-    distanceDecay;
+    distanceDecay
+  );
+}
+
+export function computeOdPotentialTotal(
+  origin: RegionNode,
+  destination: RegionNode,
+  affinity?: RegionAffinity,
+): number {
+  const distanceKm = computeDistanceKm(origin, destination);
+  const effectiveDistanceKm = Math.max(distanceKm, MIN_GRAVITY_DISTANCE_KM);
+  return computeTotalDemandFromDistance(origin, destination, effectiveDistanceKm, affinity);
+}
+
+export function computeOdPotentialDemand(
+  origin: RegionNode,
+  destination: RegionNode,
+  affinity?: RegionAffinity,
+): OdPotentialMarket {
+  const distanceKm = computeDistanceKm(origin, destination);
+  const effectiveDistanceKm = Math.max(distanceKm, MIN_GRAVITY_DISTANCE_KM);
+  const tourismSignal = destination.tourismAppeal;
+  const businessSignal = (origin.businessIndex + destination.businessIndex) / 2;
+  const signalSum = businessSignal + tourismSignal;
+  const businessBalance = signalSum > 0 ? businessSignal / signalSum : 0.5;
+  const totalDemand = computeTotalDemandFromDistance(
+    origin,
+    destination,
+    effectiveDistanceKm,
+    affinity,
+  );
 
   const segmentShares = computeSegmentShares(
     origin.gdpPerCapita,

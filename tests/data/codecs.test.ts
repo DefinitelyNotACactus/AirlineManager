@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { EMPTY_WORLD_DELTA, resolveEffectiveWorld } from '@/engine';
 import type { ScenarioSeed, TimelineEvent, WorldSeed } from '@/engine';
 import {
   decodeManifest,
@@ -860,7 +861,177 @@ describe('scenario seed codec', () => {
     ]);
   });
 
-  it('rejects invalid colorHex, startYear < baseYear, self-loops, missing cabins, duplicate PKs, and dangling FKs', () => {
+  it('accepts historical and boundary scenario start years and rejects invalid years calmly', () => {
+    const world = createValidWorldSeed();
+    const base = encodeScenarioSeed(createValidScenarioSeed());
+    if (!base.ok) {
+      throw new Error(base.message);
+    }
+
+    for (const validYear of [1900, 1970, 1990, 2200]) {
+      const decoded = decodeScenarioSeed(
+        {
+          ...base.value,
+          scenario: { ...base.value.scenario, startYear: validYear },
+        },
+        world,
+      );
+      expect(decoded.ok).toBe(true);
+      if (decoded.ok) {
+        expect(decoded.value.startYear).toBe(validYear);
+      }
+    }
+
+    for (const invalidYear of [1899, 2201, 1990.5, Number.NaN]) {
+      const decoded = decodeScenarioSeed(
+        {
+          ...base.value,
+          scenario: { ...base.value.scenario, startYear: invalidYear },
+        },
+        world,
+      );
+      expect(decoded).toEqual({ ok: false, message: 'Scenario configuration is invalid.' });
+    }
+  });
+
+  it('rejects non-finite and non-numeric startYear on decode and enforces bounds on encode', () => {
+    const world = createValidWorldSeed();
+    const scenario = createValidScenarioSeed();
+    const base = encodeScenarioSeed(scenario);
+    if (!base.ok) {
+      throw new Error(base.message);
+    }
+
+    const nonNumericOrNonFinite: readonly unknown[] = [
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      '1990',
+      null,
+    ];
+    for (const invalidYear of nonNumericOrNonFinite) {
+      const decoded = decodeScenarioSeed(
+        {
+          ...base.value,
+          scenario: { ...base.value.scenario, startYear: invalidYear },
+        },
+        world,
+      );
+      expect(decoded).toEqual({ ok: false, message: 'Scenario configuration is invalid.' });
+    }
+
+    for (const validYear of [1900, 1970, 1990, 2200]) {
+      const encoded = encodeScenarioSeed({ ...scenario, startYear: validYear });
+      expect(encoded.ok).toBe(true);
+      if (encoded.ok) {
+        expect(encoded.value.scenario.startYear).toBe(validYear);
+      }
+    }
+
+    for (const invalidYear of [
+      1899,
+      2201,
+      1990.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+    ]) {
+      const encoded = encodeScenarioSeed({ ...scenario, startYear: invalidYear });
+      expect(encoded).toEqual({ ok: false, message: 'Scenario configuration is invalid.' });
+    }
+  });
+
+  it('folds only timeline events up to the resolved historical turn date', () => {
+    const baseWorld = createValidWorldSeed();
+    const timeline: readonly TimelineEvent[] = [
+      {
+        id: 'ev-1970',
+        year: 1970,
+        monthIndex: 0,
+        targetType: 'region',
+        targetId: 'reg-par',
+        field: 'population',
+        op: 'add',
+        value: 100,
+      },
+      {
+        id: 'ev-1990',
+        year: 1990,
+        monthIndex: 0,
+        targetType: 'region',
+        targetId: 'reg-par',
+        field: 'population',
+        op: 'add',
+        value: 200,
+      },
+      {
+        id: 'ev-2026',
+        year: 2026,
+        monthIndex: 0,
+        targetType: 'region',
+        targetId: 'reg-par',
+        field: 'population',
+        op: 'add',
+        value: 400,
+      },
+    ];
+    const encodedWorld = encodeWorldSeed({ ...baseWorld, baseYear: 2026, timeline });
+    const encodedScenario = encodeScenarioSeed({
+      ...createValidScenarioSeed(),
+      startYear: 1970,
+      startMonthIndex: 0,
+    });
+    if (!encodedWorld.ok || !encodedScenario.ok) {
+      throw new Error('Fixture encoding failed.');
+    }
+
+    const decodedWorld = decodeWorldSeed(encodedWorld.value, {
+      datasetVersion: baseWorld.datasetVersion,
+      asOf: baseWorld.asOf,
+      baseYear: 2026,
+    });
+    expect(decodedWorld.ok).toBe(true);
+    if (!decodedWorld.ok) {
+      return;
+    }
+
+    const decodedScenario = decodeScenarioSeed(encodedScenario.value, decodedWorld.value);
+    expect(decodedScenario.ok).toBe(true);
+    if (!decodedScenario.ok) {
+      return;
+    }
+
+    const resolved1970 = resolveEffectiveWorld(
+      decodedWorld.value,
+      decodedScenario.value,
+      EMPTY_WORLD_DELTA,
+      0,
+    );
+    expect(resolved1970.demandInput.regions.find((r) => r.id === 'reg-par')?.population).toBe(
+      12_000_100,
+    );
+
+    const resolved1990 = resolveEffectiveWorld(
+      decodedWorld.value,
+      decodedScenario.value,
+      EMPTY_WORLD_DELTA,
+      240,
+    );
+    expect(resolved1990.demandInput.regions.find((r) => r.id === 'reg-par')?.population).toBe(
+      12_000_300,
+    );
+
+    const resolved2026 = resolveEffectiveWorld(
+      decodedWorld.value,
+      decodedScenario.value,
+      EMPTY_WORLD_DELTA,
+      672,
+    );
+    expect(resolved2026.demandInput.regions.find((r) => r.id === 'reg-par')?.population).toBe(
+      12_000_700,
+    );
+  });
+
+  it('rejects invalid colorHex, self-loops, missing cabins, duplicate PKs, and dangling FKs', () => {
     const world = createValidWorldSeed();
     const badColorEncode = encodeScenarioSeed({
       ...createValidScenarioSeed(),
@@ -881,16 +1052,6 @@ describe('scenario seed codec', () => {
     if (!base.ok) {
       throw new Error(base.message);
     }
-
-    expect(
-      decodeScenarioSeed(
-        {
-          ...base.value,
-          scenario: { ...base.value.scenario, startYear: 2025 },
-        },
-        world,
-      ).ok,
-    ).toBe(false);
 
     expect(
       decodeScenarioSeed(

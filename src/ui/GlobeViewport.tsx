@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  For,
   onCleanup,
   Show,
   untrack,
@@ -13,11 +14,40 @@ import type {
   GlobeRenderState,
   GlobeView,
   GlobeViewModel,
+  RouteCorridorVM,
+  RouteLegVM,
   SelectionEntity,
 } from '@/renderer/types';
-import { resolveRouteSlice } from '@/renderer/viewModel';
+import { resolveLegSlice, type RouteSliceMetrics } from '@/renderer/viewModel';
 import { formatInteger, formatPercent } from '@/ui/formatters';
-import { CANVAS2D_FALLBACK_MESSAGE, CHUNK_LOAD_ERROR_MESSAGE } from '@/ui/hudCopy';
+import {
+  CANVAS2D_FALLBACK_MESSAGE,
+  CHUNK_LOAD_ERROR_MESSAGE,
+  NO_SERVICE_IN_CABIN_NOTICE,
+} from '@/ui/hudCopy';
+
+interface TooltipContent {
+  readonly primary: string;
+  readonly secondary: string;
+  readonly lines: readonly string[];
+}
+
+function formatLegTooltipLine(leg: RouteLegVM, slice: RouteSliceMetrics): string {
+  const spillSuffix =
+    slice.spilledDemand > 0 ? ` · ${formatInteger(slice.spilledDemand)} spill` : '';
+  return `${leg.originAirportId} → ${leg.destinationAirportId}: ${formatInteger(slice.passengersBoarded)}/${formatInteger(slice.seatsOffered)} · ${formatPercent(slice.loadFactor)}${spillSuffix}`;
+}
+
+function getStructuralCorridorHeading(corridor: RouteCorridorVM): string {
+  if (corridor.forwardLeg !== null && corridor.reverseLeg !== null) {
+    return `${corridor.minAirportId} ↔ ${corridor.maxAirportId}`;
+  }
+  const singleLeg = corridor.forwardLeg ?? corridor.reverseLeg;
+  if (singleLeg !== null) {
+    return `${singleLeg.originAirportId} → ${singleLeg.destinationAirportId}`;
+  }
+  return `${corridor.minAirportId} ↔ ${corridor.maxAirportId}`;
+}
 
 export interface WebGLGlobeModule {
   readonly mountWebGLGlobe: (hostElement: HTMLElement) => MountWebGLGlobeResult;
@@ -287,7 +317,7 @@ export function GlobeViewport(props: GlobeViewportProps): JSX.Element {
     teardownActiveView();
   });
 
-  const hoverTooltip = createMemo(() => {
+  const hoverTooltip = createMemo<TooltipContent | null>(() => {
     const entity = hoveredEntity();
     if (entity === null) {
       return null;
@@ -300,19 +330,46 @@ export function GlobeViewport(props: GlobeViewportProps): JSX.Element {
       return {
         primary: `${airport.id} · ${airport.name}`,
         secondary: `${formatInteger(airport.boardedTotal)} pax`,
+        lines: [],
       };
     }
     const route = props.viewModel.routesById[entity.id];
     if (route === undefined) {
       return null;
     }
-    const slice = resolveRouteSlice(route, props.renderState.filters.cabinClass);
+    const cabinFilter = props.renderState.filters.cabinClass;
+    const matchedLegs: { readonly leg: RouteLegVM; readonly slice: RouteSliceMetrics }[] = [];
+    if (route.forwardLeg !== null) {
+      const forwardSlice = resolveLegSlice(route.forwardLeg, cabinFilter);
+      if (forwardSlice !== null) {
+        matchedLegs.push({ leg: route.forwardLeg, slice: forwardSlice });
+      }
+    }
+    if (route.reverseLeg !== null) {
+      const reverseSlice = resolveLegSlice(route.reverseLeg, cabinFilter);
+      if (reverseSlice !== null) {
+        matchedLegs.push({ leg: route.reverseLeg, slice: reverseSlice });
+      }
+    }
+    if (matchedLegs.length === 2) {
+      return {
+        primary: `${route.minAirportId} ↔ ${route.maxAirportId}`,
+        secondary: route.airlineName,
+        lines: matchedLegs.map((entry) => formatLegTooltipLine(entry.leg, entry.slice)),
+      };
+    }
+    const singleMatched = matchedLegs[0];
+    if (singleMatched !== undefined) {
+      return {
+        primary: `${singleMatched.leg.originAirportId} → ${singleMatched.leg.destinationAirportId}`,
+        secondary: route.airlineName,
+        lines: [formatLegTooltipLine(singleMatched.leg, singleMatched.slice)],
+      };
+    }
     return {
-      primary: `${route.originAirportId} → ${route.destinationAirportId}`,
-      secondary:
-        slice !== null
-          ? `${route.airlineName} · ${formatPercent(slice.loadFactor)}`
-          : route.airlineName,
+      primary: getStructuralCorridorHeading(route),
+      secondary: route.airlineName,
+      lines: [NO_SERVICE_IN_CABIN_NOTICE],
     };
   });
 
@@ -334,6 +391,15 @@ export function GlobeViewport(props: GlobeViewportProps): JSX.Element {
           >
             <p class="font-mono text-xs font-semibold text-white">{tooltip().primary}</p>
             <p class="text-[11px] text-sky-300">{tooltip().secondary}</p>
+            <Show when={tooltip().lines.length > 0}>
+              <div class="mt-1 space-y-0.5 border-t border-slate-800/80 pt-1">
+                <For each={tooltip().lines}>
+                  {(line) => (
+                    <p class="font-mono text-[10px] text-slate-200 tabular-nums">{line}</p>
+                  )}
+                </For>
+              </div>
+            </Show>
           </div>
         )}
       </Show>

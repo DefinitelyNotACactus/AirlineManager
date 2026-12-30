@@ -210,14 +210,35 @@ describe('parseWorldDataset', () => {
     }
   });
 
-  it('rejects startYear earlier than manifest baseYear', () => {
+  it('accepts historical and boundary start years against manifest baseYear and rejects invalid years', () => {
     const files = createDatasetFiles();
-    const manifest = files.manifest as DatasetManifest;
-    const result = parseWorldDataset({
-      ...files,
-      manifest: { ...manifest, baseYear: 2030 },
-    });
-    expect(result.ok).toBe(false);
+    const scenario = files.scenario.scenario as Record<string, unknown>;
+
+    for (const validYear of [1900, 1970, 1990, 2200]) {
+      const result = parseWorldDataset({
+        ...files,
+        scenario: {
+          ...files.scenario,
+          scenario: { ...scenario, startYear: validYear },
+        },
+      });
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.value.manifest.baseYear).toBe(2026);
+        expect(result.value.scenarioSeed.startYear).toBe(validYear);
+      }
+    }
+
+    for (const invalidYear of [1899, 2201, 1990.5, Number.NaN]) {
+      const result = parseWorldDataset({
+        ...files,
+        scenario: {
+          ...files.scenario,
+          scenario: { ...scenario, startYear: invalidYear },
+        },
+      });
+      expect(result).toEqual({ ok: false, message: 'Scenario configuration is invalid.' });
+    }
   });
 
   it('rejects malformed root payloads and never throws on hostile getters', () => {

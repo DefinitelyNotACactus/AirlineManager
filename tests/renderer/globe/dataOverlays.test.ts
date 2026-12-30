@@ -16,8 +16,15 @@ import {
   Vector3,
 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { resolveDemandTurn } from '@/engine';
+import {
+  resolveDemandTurn,
+  type DemandSnapshot,
+  type FlightCabinSnapshot,
+  type FlightEdge,
+  type ResolvedWorld,
+} from '@/engine';
 import { resolveDiskWorld } from '@tests/helpers/loadDiskDataset';
+import { getRouteLoadColorHex } from '@/renderer/math/colors';
 import { createGlobeScene } from '@/renderer/globe/globeScene';
 import { createAirportsOverlay } from '@/renderer/globe/overlays/airportsOverlay';
 import { createCatchmentsOverlay } from '@/renderer/globe/overlays/catchmentsOverlay';
@@ -45,7 +52,7 @@ import {
   type GlobeViewModel,
   type GroundBridgeVM,
   type OdChordVM,
-  type RouteArcVM,
+  type RouteCorridorVM,
   type SelectionEntity,
 } from '@/renderer/types';
 import {
@@ -326,7 +333,7 @@ describe('RoutesOverlay', () => {
     if (baseRoute === undefined) {
       throw new Error('Expected at least one route.');
     }
-    const syntheticRoute: RouteArcVM = {
+    const syntheticRoute: RouteCorridorVM = {
       ...baseRoute,
       id: 'SYN-CABIN-COLOR',
       airlineId: 'SYN',
@@ -447,7 +454,7 @@ describe('RoutesOverlay', () => {
 
     const initialGeometry = mesh.geometry;
     const disposeSpy = vi.spyOn(initialGeometry, 'dispose');
-    const manyRoutes: RouteArcVM[] = [];
+    const manyRoutes: RouteCorridorVM[] = [];
     for (let i = 0; i < 150; i += 1) {
       manyRoutes.push({ ...baseRoute, id: `RT-GROW-${String(i)}` });
     }
@@ -460,6 +467,291 @@ describe('RoutesOverlay', () => {
     if (mesh.geometry instanceof InstancedBufferGeometry) {
       expect(mesh.geometry.instanceCount).toBe(150);
     }
+
+    overlay.dispose();
+    harness.dispose();
+  });
+
+  it('renders 1 ribbon per bidirectional corridor with volume-scaled width, bottleneck color, and airport adjacency', () => {
+    const harness = createOverlayHarness();
+    const baseWorld = resolveDiskWorld(0);
+    const apA = baseWorld.demandInput.airports.find((a) => a.active);
+    const apB = baseWorld.demandInput.airports.find((a) => a.active && a.id !== apA?.id);
+    const apC = baseWorld.demandInput.airports.find(
+      (a) => a.active && a.id !== apA?.id && a.id !== apB?.id,
+    );
+    if (apA === undefined || apB === undefined || apC === undefined) {
+      throw new Error('Expected at least three active airports.');
+    }
+
+    const makeEdge = (
+      id: string,
+      originAirportId: string,
+      destinationAirportId: string,
+      airlineId: string,
+    ): FlightEdge => ({
+      id,
+      airlineId,
+      originAirportId,
+      destinationAirportId,
+      frequencyPerTurn: 14,
+      flightMinutes: 120,
+      reliability: 0.9,
+      groundQuality: 0.8,
+      cabins: [{ cabin: 'economy', seatsOffered: 100, fare: 100, quality: 0.7 }],
+    });
+
+    const makeCabin = (
+      flightEdgeId: string,
+      originAirportId: string,
+      destinationAirportId: string,
+      airlineId: string,
+      seatsOffered: number,
+      passengersBoarded: number,
+      spilledDemand: number,
+    ): FlightCabinSnapshot => ({
+      flightEdgeId,
+      airlineId,
+      originAirportId,
+      destinationAirportId,
+      cabin: 'economy',
+      seatsOffered,
+      passengersBoarded,
+      localPassengers: passengersBoarded,
+      connectingPassengers: 0,
+      roundTripPassengers: passengersBoarded,
+      oneWayPassengers: 0,
+      passengersBySegment: { budget: passengersBoarded, leisure: 0, business: 0, first: 0 },
+      loadFactor: seatsOffered > 0 ? passengersBoarded / seatsOffered : 0,
+      revenue: passengersBoarded * 100,
+      spilledDemand,
+    });
+
+    const buildVm = (
+      edges: readonly FlightEdge[],
+      cabins: readonly FlightCabinSnapshot[],
+    ): GlobeViewModel => {
+      const world: ResolvedWorld = {
+        ...baseWorld,
+        demandInput: { ...baseWorld.demandInput, flightEdges: edges },
+      };
+      const snapshot: DemandSnapshot = {
+        flightCabins: cabins,
+        odMarkets: [],
+        regionAirlines: [],
+        diagnostics: {
+          totalSystemPotentialDemand: 0,
+          reachablePotentialDemand: 0,
+          evaluatedOdPairs: 0,
+          reachablePaths: 0,
+          candidateItineraries: 0,
+          iterationsRun: 0,
+          residualSpill: 0,
+          totalBoardedTrips: 0,
+          totalDoNotFlyDemand: 0,
+        },
+      };
+      return buildGlobeViewModel(world, snapshot, 0);
+    };
+
+    const singleVm = buildVm(
+      [makeEdge('e-ab', apA.id, apB.id, 'AZ')],
+      [makeCabin('e-ab', apA.id, apB.id, 'AZ', 5_000, 2_000, 0)],
+    );
+    const biVm = buildVm(
+      [makeEdge('e-ab', apA.id, apB.id, 'AZ'), makeEdge('e-ba', apB.id, apA.id, 'AZ')],
+      [
+        makeCabin('e-ab', apA.id, apB.id, 'AZ', 5_000, 2_000, 0),
+        makeCabin('e-ba', apB.id, apA.id, 'AZ', 10_000, 9_500, 12),
+      ],
+    );
+
+    expect(biVm.routes).toHaveLength(1);
+    const corridor = biVm.routes[0];
+    if (corridor === undefined) {
+      throw new Error('Expected single bidirectional corridor.');
+    }
+
+    const overlay = createRoutesOverlay();
+    overlay.mount(harness.ctx);
+    const mesh = harness.root.children[0];
+    if (!(mesh instanceof Mesh) || !(mesh.geometry instanceof InstancedBufferGeometry)) {
+      throw new Error('Expected InstancedBufferGeometry mesh.');
+    }
+
+    overlay.update(singleVm, createState(), harness.ctx);
+    const singleHalfWidth = mesh.geometry.getAttribute('aParams').getZ(0);
+
+    overlay.update(biVm, createState(), harness.ctx);
+    expect(mesh.geometry.instanceCount).toBe(1);
+    const paramsAttr = mesh.geometry.getAttribute('aParams');
+    const colorAttr = mesh.geometry.getAttribute('aColor');
+    expect(paramsAttr.getZ(0)).toBeCloseTo(1.15 + Math.min(1, 15_000 / 20_000) * 0.9, 5);
+    expect(paramsAttr.getZ(0)).toBeGreaterThan(singleHalfWidth);
+    expect(paramsAttr.getW(0)).toBeCloseTo(0.88, 5);
+
+    const expectedBottleneckColor = new Color(getRouteLoadColorHex(0.95, 12));
+    expect(colorAttr.getX(0)).toBeCloseTo(expectedBottleneckColor.r, 5);
+    expect(colorAttr.getY(0)).toBeCloseTo(expectedBottleneckColor.g, 5);
+    expect(colorAttr.getZ(0)).toBeCloseTo(expectedBottleneckColor.b, 5);
+
+    const baseHalfWidth = paramsAttr.getZ(0);
+
+    overlay.update(
+      biVm,
+      createState({ selected: { type: 'airport', id: corridor.minAirportId } }),
+      harness.ctx,
+    );
+    expect(paramsAttr.getZ(0)).toBeCloseTo(baseHalfWidth + 0.7, 5);
+    expect(paramsAttr.getW(0)).toBeCloseTo(0.92, 5);
+
+    overlay.update(
+      biVm,
+      createState({ selected: { type: 'airport', id: corridor.maxAirportId } }),
+      harness.ctx,
+    );
+    expect(paramsAttr.getZ(0)).toBeCloseTo(baseHalfWidth + 0.7, 5);
+    expect(paramsAttr.getW(0)).toBeCloseTo(0.92, 5);
+
+    overlay.update(
+      biVm,
+      createState({ hovered: { type: 'airport', id: corridor.minAirportId } }),
+      harness.ctx,
+    );
+    expect(paramsAttr.getZ(0)).toBeCloseTo(baseHalfWidth + 0.5, 5);
+    expect(paramsAttr.getW(0)).toBeCloseTo(0.88, 5);
+
+    overlay.update(biVm, createState({ selected: { type: 'airport', id: apC.id } }), harness.ctx);
+    expect(paramsAttr.getZ(0)).toBeCloseTo(baseHalfWidth, 5);
+    expect(paramsAttr.getW(0)).toBeCloseTo(0.22, 5);
+
+    overlay.dispose();
+    harness.dispose();
+  });
+
+  it('uses bottleneck loadFactor color without spill, caps width at 20k seats, and highlights hovered maxAirportId', () => {
+    const harness = createOverlayHarness();
+    const baseWorld = resolveDiskWorld(0);
+    const apA = baseWorld.demandInput.airports.find((a) => a.active);
+    const apB = baseWorld.demandInput.airports.find((a) => a.active && a.id !== apA?.id);
+    if (apA === undefined || apB === undefined) {
+      throw new Error('Expected at least two active airports.');
+    }
+
+    const world: ResolvedWorld = {
+      ...baseWorld,
+      demandInput: {
+        ...baseWorld.demandInput,
+        flightEdges: [
+          {
+            id: 'e-ab',
+            airlineId: 'AZ',
+            originAirportId: apA.id,
+            destinationAirportId: apB.id,
+            frequencyPerTurn: 14,
+            flightMinutes: 120,
+            reliability: 0.9,
+            groundQuality: 0.8,
+            cabins: [{ cabin: 'economy', seatsOffered: 100, fare: 100, quality: 0.7 }],
+          },
+          {
+            id: 'e-ba',
+            airlineId: 'AZ',
+            originAirportId: apB.id,
+            destinationAirportId: apA.id,
+            frequencyPerTurn: 14,
+            flightMinutes: 120,
+            reliability: 0.9,
+            groundQuality: 0.8,
+            cabins: [{ cabin: 'economy', seatsOffered: 100, fare: 100, quality: 0.7 }],
+          },
+        ],
+      },
+    };
+    const snapshot: DemandSnapshot = {
+      flightCabins: [
+        {
+          flightEdgeId: 'e-ab',
+          airlineId: 'AZ',
+          originAirportId: apA.id,
+          destinationAirportId: apB.id,
+          cabin: 'economy',
+          seatsOffered: 15_000,
+          passengersBoarded: 6_000,
+          localPassengers: 6_000,
+          connectingPassengers: 0,
+          roundTripPassengers: 6_000,
+          oneWayPassengers: 0,
+          passengersBySegment: { budget: 6_000, leisure: 0, business: 0, first: 0 },
+          loadFactor: 0.4,
+          revenue: 600_000,
+          spilledDemand: 0,
+        },
+        {
+          flightEdgeId: 'e-ba',
+          airlineId: 'AZ',
+          originAirportId: apB.id,
+          destinationAirportId: apA.id,
+          cabin: 'economy',
+          seatsOffered: 15_000,
+          passengersBoarded: 14_250,
+          localPassengers: 14_250,
+          connectingPassengers: 0,
+          roundTripPassengers: 14_250,
+          oneWayPassengers: 0,
+          passengersBySegment: { budget: 14_250, leisure: 0, business: 0, first: 0 },
+          loadFactor: 0.95,
+          revenue: 1_425_000,
+          spilledDemand: 0,
+        },
+      ],
+      odMarkets: [],
+      regionAirlines: [],
+      diagnostics: {
+        totalSystemPotentialDemand: 0,
+        reachablePotentialDemand: 0,
+        evaluatedOdPairs: 0,
+        reachablePaths: 0,
+        candidateItineraries: 0,
+        iterationsRun: 0,
+        residualSpill: 0,
+        totalBoardedTrips: 0,
+        totalDoNotFlyDemand: 0,
+      },
+    };
+    const vm = buildGlobeViewModel(world, snapshot, 0);
+    const corridor = vm.routes[0];
+    if (corridor === undefined) {
+      throw new Error('Expected single bidirectional corridor.');
+    }
+
+    const overlay = createRoutesOverlay();
+    overlay.mount(harness.ctx);
+    const mesh = harness.root.children[0];
+    if (!(mesh instanceof Mesh) || !(mesh.geometry instanceof InstancedBufferGeometry)) {
+      throw new Error('Expected InstancedBufferGeometry mesh.');
+    }
+
+    overlay.update(vm, createState(), harness.ctx);
+    const paramsAttr = mesh.geometry.getAttribute('aParams');
+    const colorAttr = mesh.geometry.getAttribute('aColor');
+    expect(paramsAttr.getZ(0)).toBeCloseTo(1.15 + 0.9, 5);
+    expect(paramsAttr.getW(0)).toBeCloseTo(0.68, 5);
+
+    const expectedBottleneck = new Color(getRouteLoadColorHex(0.95, 0));
+    const weightedWrong = new Color(getRouteLoadColorHex((6_000 + 14_250) / 30_000, 0));
+    expect(expectedBottleneck.getHex()).not.toBe(weightedWrong.getHex());
+    expect(colorAttr.getX(0)).toBeCloseTo(expectedBottleneck.r, 5);
+    expect(colorAttr.getY(0)).toBeCloseTo(expectedBottleneck.g, 5);
+    expect(colorAttr.getZ(0)).toBeCloseTo(expectedBottleneck.b, 5);
+
+    overlay.update(
+      vm,
+      createState({ hovered: { type: 'airport', id: corridor.maxAirportId } }),
+      harness.ctx,
+    );
+    expect(paramsAttr.getZ(0)).toBeCloseTo(1.15 + 0.9 + 0.5, 5);
+    expect(paramsAttr.getW(0)).toBeCloseTo(0.88, 5);
 
     overlay.dispose();
     harness.dispose();
