@@ -18,7 +18,6 @@ import {
   deserializeSave,
   loadSave,
   migrateEnvelope,
-  migrateV1ToV2,
   saveGame,
   serializeSave,
 } from '@/persistence';
@@ -178,17 +177,6 @@ describe('deserializeSave adversarial payload checks', () => {
       { schemaVersion: 2, state: 'invalid' },
       { schemaVersion: 2, state: { ...baseState, extra: 'nope' } },
       { schemaVersion: 2, state: baseState, unexpectedKey: 123 },
-      { schemaVersion: 1, state: { seed: 0, rngState: 0, turn: 0, extra: 'nope' } },
-      {
-        schemaVersion: 1,
-        state: {
-          seed: 0,
-          rngState: 0,
-          turn: 0,
-          datasetVersion: DEFAULT_DATASET_VERSION,
-        },
-      },
-      { schemaVersion: 1, state: { seed: 0, rngState: 0, turn: 0 }, unexpectedKey: 123 },
     ];
 
     for (const payload of invalidPayloads) {
@@ -967,7 +955,17 @@ describe('storage adapter adversarial edge cases', () => {
       'not-json',
       'null',
       JSON.stringify({ schemaVersion: 3, state: { seed: 0, rngState: 0, turn: 0 } }),
-      JSON.stringify({ schemaVersion: 1, state: { seed: 0, rngState: 0, turn: -1.5 } }),
+      JSON.stringify({
+        schemaVersion: 2,
+        state: {
+          seed: 0,
+          rngState: 0,
+          turn: -1.5,
+          datasetVersion: DEFAULT_DATASET_VERSION,
+          scenarioId: DEFAULT_SCENARIO_ID,
+          worldDelta: createEmptyWorldDelta(),
+        },
+      }),
     ];
 
     for (const entry of badEntries) {
@@ -980,41 +978,26 @@ describe('storage adapter adversarial edge cases', () => {
     }
   });
 
-  it('upgrades valid v1 saves via loadSave and returns fresh independent worldDelta per migration', () => {
+  it('rejects v1 saves via loadSave with a calm message', () => {
     const v1Envelope = Object.freeze({
       schemaVersion: 1,
       state: Object.freeze({ seed: 77, rngState: 88, turn: 5 }),
     });
-    const first = migrateV1ToV2(v1Envelope) as { state: SimulationState };
-    const second = migrateV1ToV2(v1Envelope) as { state: SimulationState };
-
-    expect(first.state.worldDelta).not.toBe(second.state.worldDelta);
-    expect(first.state.worldDelta.regions).not.toBe(second.state.worldDelta.regions);
-    expect(first.state.worldDelta.airports).not.toBe(second.state.worldDelta.airports);
-    expect(first.state.worldDelta.bridges).not.toBe(second.state.worldDelta.bridges);
-    expect(first.state.worldDelta.affinities).not.toBe(second.state.worldDelta.affinities);
-    expect(first.state.worldDelta.modifiers).not.toBe(second.state.worldDelta.modifiers);
 
     const storage = createMemoryStorage();
     storage.data.set(SAVE_STORAGE_KEY, JSON.stringify(v1Envelope));
     const loaded = loadSave(storage);
     expect(loaded).toEqual({
-      ok: true,
-      state: {
-        seed: 77,
-        rngState: 88,
-        turn: 5,
-        datasetVersion: DEFAULT_DATASET_VERSION,
-        scenarioId: DEFAULT_SCENARIO_ID,
-        worldDelta: createEmptyWorldDelta(),
-      },
+      ok: false,
+      message: 'This save file uses an older format that cannot be upgraded.',
     });
+    if (!loaded.ok) {
+      assertCalmPlayerMessage(loaded.message);
+    }
   });
 
   it('rejects __proto__ keys across nested JSON payloads without polluting Object.prototype', () => {
     const nestedProtoPayloads = [
-      '{"schemaVersion":1,"state":{"seed":1,"rngState":1,"turn":0},"__proto__":{"polluted":true}}',
-      '{"schemaVersion":1,"state":{"seed":1,"rngState":1,"turn":0,"__proto__":{"polluted":true}}}',
       '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"__proto__":{"polluted":true}}}',
       '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[],"__proto__":{"polluted":true}}}}',
       '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{"__proto__":{"travelMinutes":10}},"affinities":{},"modifiers":[]}}}',

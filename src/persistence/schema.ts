@@ -393,17 +393,6 @@ export const campaignWorldDeltaSchema: z.ZodType<CampaignWorldDelta> = z.strictO
   modifiers: z.array(timedWorldModifierSchema).max(MAX_TIMED_MODIFIERS),
 });
 
-export const simulationStateV1Schema = z.strictObject({
-  seed: uint32Schema,
-  rngState: uint32Schema,
-  turn: nonNegativeSafeIntSchema,
-});
-
-export const saveEnvelopeV1Schema = z.strictObject({
-  schemaVersion: z.literal(1),
-  state: simulationStateV1Schema,
-});
-
 export const simulationStateSchema: z.ZodType<SimulationState> = z.strictObject({
   seed: uint32Schema,
   rngState: uint32Schema,
