@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { advanceTurn, createInitialState, nextRandom, normalizeSeed } from '@/engine';
-import type { SimulationState } from '@/engine';
+import {
+  DEFAULT_DATASET_VERSION,
+  DEFAULT_SCENARIO_ID,
+  EMPTY_WORLD_DELTA,
+  advanceTurn,
+  createEmptyWorldDelta,
+  createInitialState,
+  nextRandom,
+  normalizeSeed,
+} from '@/engine';
+import type { CampaignWorldDelta, SimulationState, TimedWorldModifier } from '@/engine';
 
 const MAX_UINT32 = 0xffffffff;
 const UINT32_OVERFLOW = 2 ** 32;
@@ -131,6 +140,9 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
         seed: expected,
         rngState: expected,
         turn: 0,
+        datasetVersion: DEFAULT_DATASET_VERSION,
+        scenarioId: DEFAULT_SCENARIO_ID,
+        worldDelta: createEmptyWorldDelta(),
       });
       assertValidUint32(state.seed);
       assertValidUint32(state.rngState);
@@ -150,23 +162,67 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
       expect(next.seed).toBe(123456);
       expect(next.turn).toBe(turn);
       expect(next.rngState).toBe(expectedNextRngState);
+      expect(next.datasetVersion).toBe(DEFAULT_DATASET_VERSION);
+      expect(next.scenarioId).toBe(DEFAULT_SCENARIO_ID);
       assertValidUint32(next.rngState);
 
       snapshots.push(next);
       current = next;
     }
 
-    expect(snapshots[0]).toEqual({ seed: 123456, rngState: 123456, turn: 0 });
+    expect(snapshots[0]).toEqual({
+      seed: 123456,
+      rngState: 123456,
+      turn: 0,
+      datasetVersion: DEFAULT_DATASET_VERSION,
+      scenarioId: DEFAULT_SCENARIO_ID,
+      worldDelta: createEmptyWorldDelta(),
+    });
     expect(snapshots[10]?.turn).toBe(10);
   });
 
   it('normalizes malformed rngState inputs passed to advanceTurn', () => {
     const malformedStates: ReadonlyArray<SimulationState> = [
-      Object.freeze({ seed: 7, rngState: MAX_UINT32, turn: 0 }),
-      Object.freeze({ seed: 7, rngState: -1, turn: 3 }),
-      Object.freeze({ seed: 7, rngState: 42.9, turn: 5 }),
-      Object.freeze({ seed: 7, rngState: Number.NaN, turn: 9 }),
-      Object.freeze({ seed: 7, rngState: Number.NEGATIVE_INFINITY, turn: 12 }),
+      Object.freeze({
+        seed: 7,
+        rngState: MAX_UINT32,
+        turn: 0,
+        datasetVersion: DEFAULT_DATASET_VERSION,
+        scenarioId: DEFAULT_SCENARIO_ID,
+        worldDelta: createEmptyWorldDelta(),
+      }),
+      Object.freeze({
+        seed: 7,
+        rngState: -1,
+        turn: 3,
+        datasetVersion: DEFAULT_DATASET_VERSION,
+        scenarioId: DEFAULT_SCENARIO_ID,
+        worldDelta: createEmptyWorldDelta(),
+      }),
+      Object.freeze({
+        seed: 7,
+        rngState: 42.9,
+        turn: 5,
+        datasetVersion: DEFAULT_DATASET_VERSION,
+        scenarioId: DEFAULT_SCENARIO_ID,
+        worldDelta: createEmptyWorldDelta(),
+      }),
+      Object.freeze({
+        seed: 7,
+        rngState: Number.NaN,
+        turn: 9,
+        datasetVersion: DEFAULT_DATASET_VERSION,
+        scenarioId: DEFAULT_SCENARIO_ID,
+        worldDelta: createEmptyWorldDelta(),
+      }),
+      Object.freeze({
+        seed: 7,
+        rngState: Number.NEGATIVE_INFINITY,
+        turn: 12,
+        datasetVersion: DEFAULT_DATASET_VERSION,
+        scenarioId: DEFAULT_SCENARIO_ID,
+        worldDelta: createEmptyWorldDelta(),
+      }),
     ];
 
     for (const state of malformedStates) {
@@ -247,5 +303,65 @@ describe('500-turn deterministic soak verification', () => {
       expect(runA.turn).toBe(SOAK_TURNS);
       expect(runB.turn).toBe(SOAK_TURNS);
     }
+  });
+
+  it('handles deeply frozen EMPTY_WORLD_DELTA and preserves order when pruning multiple expired modifiers', () => {
+    const frozenEmptyState = Object.freeze(
+      createInitialState(42, { worldDelta: EMPTY_WORLD_DELTA }),
+    );
+    const nextFromEmpty = advanceTurn(frozenEmptyState);
+    expect(nextFromEmpty.turn).toBe(1);
+    expect(nextFromEmpty.worldDelta).toBe(EMPTY_WORLD_DELTA);
+
+    const modKeepA: TimedWorldModifier = {
+      id: 'z-keep-1',
+      targetType: 'region',
+      targetId: 'lon',
+      field: 'population',
+      op: 'mul',
+      value: 1.1,
+      expiresTurn: 1,
+    };
+    const modExpire0: TimedWorldModifier = {
+      id: 'a-expire-0',
+      targetType: 'airport',
+      targetId: 'lhr',
+      field: 'minConnectionMinutes',
+      op: 'add',
+      value: 5,
+      expiresTurn: 0,
+    };
+    const modKeepB: TimedWorldModifier = {
+      id: 'b-keep-2',
+      targetType: 'bridge',
+      targetId: 'lon|lhr',
+      field: 'transitCost',
+      op: 'add',
+      value: 2,
+      expiresTurn: 2,
+    };
+    const modExpireNaN: TimedWorldModifier = {
+      id: 'c-expire-nan',
+      targetType: 'country',
+      targetId: 'GB',
+      field: 'gdpPerCapita',
+      op: 'mul',
+      value: 1.05,
+      expiresTurn: Number.NaN,
+    };
+
+    const initialDelta: CampaignWorldDelta = Object.freeze({
+      regions: Object.freeze({}),
+      airports: Object.freeze({}),
+      bridges: Object.freeze({}),
+      affinities: Object.freeze({}),
+      modifiers: Object.freeze([modKeepA, modExpire0, modKeepB, modExpireNaN]),
+    });
+    const initial = Object.freeze(createInitialState(99, { worldDelta: initialDelta }));
+
+    const turn1 = advanceTurn(initial);
+    expect(turn1.turn).toBe(1);
+    expect(turn1.worldDelta.modifiers).toEqual([modKeepA, modKeepB]);
+    expect(initial.worldDelta.modifiers).toHaveLength(4);
   });
 });

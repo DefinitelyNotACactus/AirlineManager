@@ -1,7 +1,7 @@
 export { nextRandom, normalizeSeed } from '@/engine/rng';
 export type { RandomResult } from '@/engine/rng';
 export { createInitialState } from '@/engine/state';
-export type { SimulationState } from '@/engine/state';
+export type { CreateInitialStateOptions, SimulationState } from '@/engine/state';
 export { advanceTurn } from '@/engine/turn';
 export {
   CABIN_CLASSES,
@@ -61,3 +61,48 @@ export { computeOdPotentialDemand } from '@/engine/demand/potential';
 export { resolveDemandTurn } from '@/engine/demand/resolve';
 export { allocateCapacityWithSpillover } from '@/engine/demand/spillover';
 export { validateDemandInput } from '@/engine/demand/validate';
+export { computeSeasonalFactor, formatTurnLabel, normalizeTurn } from '@/engine/world/calendar';
+export { resolveEffectiveWorld } from '@/engine/world/resolve';
+export {
+  COMPOSITE_KEY_PATTERN,
+  COUNTRY_CODE_PATTERN,
+  createEmptyWorldDelta,
+  DEFAULT_DATASET_VERSION,
+  DEFAULT_SCENARIO_ID,
+  EMPTY_WORLD_DELTA,
+  ENTITY_ID_PATTERN,
+  FORBIDDEN_RECORD_KEYS,
+} from '@/engine/world/types';
+export type {
+  AccessType,
+  AffinityDelta,
+  AffinityOptionalField,
+  AffinitySeed,
+  AirlineDisplayMeta,
+  AirportDelta,
+  AirportDisplayMeta,
+  AirportFrictionField,
+  AirportSeed,
+  ArithmeticOp,
+  AttributionEntry,
+  BridgeCostField,
+  CampaignWorldDelta,
+  DisplayTier,
+  GroundBridgeDelta,
+  GroundBridgeDisplayMeta,
+  GroundBridgeSeed,
+  PreviewKpiBaseline,
+  RegionDelta,
+  RegionDisplayMeta,
+  RegionEconomicField,
+  RegionSeed,
+  ResolvedWorld,
+  ScenarioSeed,
+  SeasonalityProfile,
+  TimedModifierTargetType,
+  TimedWorldModifier,
+  TimelineEvent,
+  TimelineOp,
+  TimelineTargetType,
+  WorldSeed,
+} from '@/engine/world/types';

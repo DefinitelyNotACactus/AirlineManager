@@ -1,5 +1,6 @@
 import { createMemo, For, Show, type JSX } from 'solid-js';
-import type { GlobeViewModel, PreviewKpiBaseline } from '@/renderer/types';
+import type { AttributionEntry, PreviewKpiBaseline } from '@/engine';
+import type { GlobeViewModel } from '@/renderer/types';
 import { AttributionPopover } from '@/ui/AttributionPopover';
 import { formatCargoTons, formatInteger, formatMillions } from '@/ui/formatters';
 
@@ -100,6 +101,7 @@ function buildModulePreview(
 export interface BottomDockProps {
   viewModel: GlobeViewModel;
   previewBaseline: PreviewKpiBaseline;
+  attributions: readonly AttributionEntry[];
   activeModule: DockModuleId | null;
   attributionOpen: boolean;
   onSelectModule: (moduleId: DockModuleId | null) => void;
@@ -125,6 +127,7 @@ export function BottomDock(props: BottomDockProps): JSX.Element {
       <div class="flex w-full max-w-2xl items-end justify-end">
         <AttributionPopover
           open={props.attributionOpen}
+          attributions={props.attributions}
           onClose={() => {
             props.onCloseAttribution();
           }}

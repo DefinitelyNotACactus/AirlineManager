@@ -1,17 +1,120 @@
 import { describe, expect, it } from 'vitest';
-import { CURRENT_SCHEMA_VERSION, migrateEnvelope, productionMigrations } from '@/persistence';
+import { DEFAULT_DATASET_VERSION, DEFAULT_SCENARIO_ID, createEmptyWorldDelta } from '@/engine';
+import {
+  CURRENT_SCHEMA_VERSION,
+  migrateEnvelope,
+  migrateV1ToV2,
+  productionMigrations,
+} from '@/persistence';
 import type { MigrationRegistry } from '@/persistence';
+
+describe('migrateV1ToV2', () => {
+  it('upgrades valid v1 envelopes losslessly to v2 with default world ownership', () => {
+    const v1Envelope = Object.freeze({
+      schemaVersion: 1,
+      state: Object.freeze({ seed: 42, rngState: 99, turn: 7 }),
+    });
+
+    const upgraded = migrateV1ToV2(v1Envelope);
+
+    expect(upgraded).toEqual({
+      schemaVersion: 2,
+      state: {
+        seed: 42,
+        rngState: 99,
+        turn: 7,
+        datasetVersion: DEFAULT_DATASET_VERSION,
+        scenarioId: DEFAULT_SCENARIO_ID,
+        worldDelta: createEmptyWorldDelta(),
+      },
+    });
+  });
+
+  it('rejects malformed v1 payloads, extra keys, and pre-existing v2 keys on v1 payloads', () => {
+    const invalidV1Envelopes: ReadonlyArray<Record<string, unknown>> = [
+      { schemaVersion: 1, extra: true, state: { seed: 1, rngState: 1, turn: 0 } },
+      { schemaVersion: 1, state: { seed: 1, rngState: 1, turn: 0, extra: 1 } },
+      {
+        schemaVersion: 1,
+        state: {
+          seed: 1,
+          rngState: 1,
+          turn: 0,
+          datasetVersion: DEFAULT_DATASET_VERSION,
+        },
+      },
+      {
+        schemaVersion: 1,
+        state: {
+          seed: 1,
+          rngState: 1,
+          turn: 0,
+          scenarioId: DEFAULT_SCENARIO_ID,
+        },
+      },
+      {
+        schemaVersion: 1,
+        state: {
+          seed: 1,
+          rngState: 1,
+          turn: 0,
+          worldDelta: createEmptyWorldDelta(),
+        },
+      },
+      { schemaVersion: 1, state: { seed: -1, rngState: 0, turn: 0 } },
+      { schemaVersion: 1, state: { seed: 0, rngState: 0, turn: -1 } },
+      { schemaVersion: 1 },
+    ];
+
+    for (const envelope of invalidV1Envelopes) {
+      expect(() => migrateV1ToV2(envelope)).toThrow();
+      const result = migrateEnvelope(envelope, CURRENT_SCHEMA_VERSION, productionMigrations);
+      expect(result.ok).toBe(false);
+    }
+  });
+});
 
 describe('migrateEnvelope', () => {
   it('returns the envelope unchanged when already at the target version', () => {
     const envelope = {
       schemaVersion: CURRENT_SCHEMA_VERSION,
-      state: { seed: 42, rngState: 42, turn: 0 },
+      state: {
+        seed: 42,
+        rngState: 42,
+        turn: 0,
+        datasetVersion: DEFAULT_DATASET_VERSION,
+        scenarioId: DEFAULT_SCENARIO_ID,
+        worldDelta: createEmptyWorldDelta(),
+      },
     };
 
     const result = migrateEnvelope(envelope, CURRENT_SCHEMA_VERSION, productionMigrations);
 
     expect(result).toEqual({ ok: true, value: envelope });
+  });
+
+  it('upgrades v1 envelopes using productionMigrations by default', () => {
+    const v1Envelope = {
+      schemaVersion: 1,
+      state: { seed: 123, rngState: 456, turn: 4 },
+    };
+
+    const result = migrateEnvelope(v1Envelope);
+
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        schemaVersion: 2,
+        state: {
+          seed: 123,
+          rngState: 456,
+          turn: 4,
+          datasetVersion: DEFAULT_DATASET_VERSION,
+          scenarioId: DEFAULT_SCENARIO_ID,
+          worldDelta: createEmptyWorldDelta(),
+        },
+      },
+    });
   });
 
   it('applies sequential multi-step migrations from v1 to v3', () => {

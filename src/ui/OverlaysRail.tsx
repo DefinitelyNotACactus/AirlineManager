@@ -1,7 +1,6 @@
 import { createMemo, createSignal, For, Show, type JSX } from 'solid-js';
-import type { CabinClass } from '@/engine';
+import type { AirlineDisplayMeta, CabinClass } from '@/engine';
 import type {
-  AirlineDisplayMeta,
   GlobeFilters,
   OverlayDescriptor,
   OverlayVisibility,

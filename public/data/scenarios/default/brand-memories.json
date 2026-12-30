@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "table": "brand_memories",
+  "columns": ["airlineId", "regionId", "awareness", "reputation", "ffpLockIn"],
+  "rows": [
+    ["andesjet", "bog", 0.86, 0.78, 0.44],
+    ["andesjet", "lim", 0.88, 0.8, 0.48],
+    ["andesjet", "scl", 0.9, 0.82, 0.54],
+    ["atlanticlink", "lax", 0.88, 0.78, 0.5],
+    ["atlanticlink", "nyc", 0.9, 0.79, 0.56],
+    ["atlanticlink", "ord", 0.92, 0.8, 0.6],
+    ["eurowing", "fra", 0.92, 0.88, 0.58],
+    ["eurowing", "lon", 0.94, 0.88, 0.62],
+    ["eurowing", "par", 0.9, 0.85, 0.52],
+    ["meridian", "lis", 0.78, 0.84, 0.34],
+    ["meridian", "lon", 0.7, 0.8, 0.24],
+    ["meridian", "ne-br", 0.88, 0.82, 0.45],
+    ["meridian", "nyc", 0.74, 0.82, 0.28],
+    ["meridian", "sao", 0.92, 0.86, 0.58],
+    ["pacificstar", "sin", 0.94, 0.94, 0.64],
+    ["pacificstar", "syd", 0.9, 0.88, 0.52],
+    ["pacificstar", "tyo", 0.92, 0.92, 0.58],
+    ["solair", "ne-br", 0.84, 0.74, 0.4],
+    ["solair", "rio", 0.9, 0.78, 0.52],
+    ["solair", "sao", 0.86, 0.76, 0.48]
+  ]
+}

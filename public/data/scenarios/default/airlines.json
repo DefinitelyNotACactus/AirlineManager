@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "table": "airlines",
+  "columns": ["id", "name", "iataCode", "colorHex"],
+  "rows": [
+    ["andesjet", "AndesJet", "AJ", "#34D399"],
+    ["atlanticlink", "AtlanticLink", "AL", "#F472B6"],
+    ["eurowing", "EuroWing", "EW", "#818CF8"],
+    ["meridian", "Meridian Air", "MD", "#38BDF8"],
+    ["pacificstar", "PacificStar", "PS", "#A78BFA"],
+    ["solair", "SolAir", "SO", "#FBBF24"]
+  ]
+}

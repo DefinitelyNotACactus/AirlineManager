@@ -1,7 +1,7 @@
 import type {
+  AirlineDisplayMeta,
   CabinClass,
   DemandDiagnostics,
-  DemandEngineInput,
   PassengerSegment,
   RegionAirlineSnapshot,
 } from '@/engine';
@@ -78,45 +78,6 @@ export interface PickResult {
   readonly type: 'airport' | 'route';
   readonly id: string;
   readonly screenDistPx: number;
-}
-
-export interface AirportDisplayMeta {
-  readonly id: string;
-  readonly name: string;
-  readonly city: string;
-  readonly countryCode: string;
-}
-
-export interface RegionDisplayMeta {
-  readonly id: string;
-  readonly name: string;
-  readonly countryCode: string;
-}
-
-export interface AirlineDisplayMeta {
-  readonly id: string;
-  readonly name: string;
-  readonly iataCode: string;
-  readonly colorHex: number;
-}
-
-export interface PreviewKpiBaseline {
-  readonly cash: number;
-  readonly profitLoss: number;
-  readonly debt: number;
-  readonly cargoTons: number;
-}
-
-export interface WorldSnapshot {
-  readonly asOf: string;
-  readonly startYear: number;
-  readonly startMonthIndex: number;
-  readonly playerAirlineId: string;
-  readonly demandInput: DemandEngineInput;
-  readonly airportsMeta: Readonly<Record<string, AirportDisplayMeta>>;
-  readonly regionsMeta: Readonly<Record<string, RegionDisplayMeta>>;
-  readonly airlinesMeta: Readonly<Record<string, AirlineDisplayMeta>>;
-  readonly previewBaseline: PreviewKpiBaseline;
 }
 
 export type OverlayId =

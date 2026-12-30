@@ -16,8 +16,8 @@ import {
   Vector3,
 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { WORLD_SNAPSHOT } from '@/data/worldSnapshot';
 import { resolveDemandTurn } from '@/engine';
+import { resolveDiskWorld } from '@tests/helpers/loadDiskDataset';
 import { createGlobeScene } from '@/renderer/globe/globeScene';
 import { createAirportsOverlay } from '@/renderer/globe/overlays/airportsOverlay';
 import { createCatchmentsOverlay } from '@/renderer/globe/overlays/catchmentsOverlay';
@@ -92,11 +92,12 @@ function createOverlayHarness(width = 800, height = 600): OverlayHarness {
 }
 
 function buildTestViewModel(): GlobeViewModel {
-  const result = resolveDemandTurn(WORLD_SNAPSHOT.demandInput);
+  const world = resolveDiskWorld(0);
+  const result = resolveDemandTurn(world.demandInput);
   if (!result.ok) {
     throw new Error('Expected valid demand snapshot for data overlay tests.');
   }
-  return buildGlobeViewModel(WORLD_SNAPSHOT, result.snapshot, 1);
+  return buildGlobeViewModel(world, result.snapshot, 0);
 }
 
 function createState(

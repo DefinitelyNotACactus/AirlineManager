@@ -110,6 +110,7 @@ const RENDERER_PARENT_RESTRICTED_IMPORTS = [
   RELATIVE_IMPORT_PATTERN,
   createLayerImportPattern('ui', 'src/renderer/ must not import from src/ui/.'),
   createLayerImportPattern('persistence', 'src/renderer/ must not import from src/persistence/.'),
+  createLayerImportPattern('data', 'src/renderer/ must not import from src/data/.'),
 ];
 
 const RENDERER_PURE_FILES = [
@@ -184,6 +185,12 @@ export default defineConfig([
     ignores: RENDERER_PURE_FILES,
     languageOptions: {
       globals: globals.browser,
+    },
+  },
+  {
+    files: ['tests/helpers/**/*.{ts,tsx}'],
+    languageOptions: {
+      globals: globals.node,
     },
   },
   {
@@ -291,13 +298,6 @@ export default defineConfig([
               'src/data/ must not import from src/persistence/.',
             ),
             createLayerImportPattern('renderer', 'src/data/ must not import from src/renderer/.'),
-            {
-              ...createLayerImportPattern(
-                'engine',
-                'src/data/ may import types only from src/engine/.',
-              ),
-              allowTypeImports: true,
-            },
             createPackageImportPattern('three', 'src/data/ must not import from three.'),
             createPackageImportPattern('solid-js', 'src/data/ must not import from solid-js.'),
             createPackageImportPattern(
@@ -311,6 +311,24 @@ export default defineConfig([
             NODE_BUILTIN_PATTERN,
           ],
         },
+      ],
+    },
+  },
+  {
+    files: ['src/data/fetchDataset.ts'],
+    languageOptions: {
+      globals: {
+        fetch: 'readonly',
+        Response: 'readonly',
+        AbortSignal: 'readonly',
+      },
+    },
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...createPureRestrictedGlobals('src/data/fetchDataset.ts').filter(
+          (entry) => entry.name !== 'fetch',
+        ),
       ],
     },
   },

@@ -29,6 +29,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@tests': fileURLToPath(new URL('./tests', import.meta.url)),
     },
   },
   define: {
@@ -39,7 +40,15 @@ export default defineConfig({
     exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
     coverage: {
       provider: 'v8',
-      include: ['src/engine/**/*.ts', 'src/renderer/math/**/*.ts', 'src/renderer/viewModel.ts'],
+      include: [
+        'src/engine/**/*.ts',
+        'src/renderer/math/**/*.ts',
+        'src/renderer/viewModel.ts',
+        'src/data/tabular.ts',
+        'src/data/codecs.ts',
+        'src/data/parseDataset.ts',
+        'src/data/fetchDataset.ts',
+      ],
       exclude: ['src/engine/index.ts'],
       thresholds: {
         'src/engine/**': {
@@ -53,6 +62,26 @@ export default defineConfig({
           perFile: true,
         },
         'src/renderer/viewModel.ts': {
+          lines: 90,
+          branches: 90,
+          perFile: true,
+        },
+        'src/data/tabular.ts': {
+          lines: 90,
+          branches: 90,
+          perFile: true,
+        },
+        'src/data/codecs.ts': {
+          lines: 90,
+          branches: 90,
+          perFile: true,
+        },
+        'src/data/parseDataset.ts': {
+          lines: 90,
+          branches: 90,
+          perFile: true,
+        },
+        'src/data/fetchDataset.ts': {
           lines: 90,
           branches: 90,
           perFile: true,

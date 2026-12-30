@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { WORLD_SNAPSHOT } from '@/data/worldSnapshot';
 import { resolveDemandTurn } from '@/engine';
+import { resolveDiskWorld } from '@tests/helpers/loadDiskDataset';
 import {
   CANVAS2D_CLICK_DRAG_THRESHOLD_PX,
   createCanvas2DGlobe,
@@ -232,11 +232,12 @@ function createRafController(startMs = 0): RafController {
 }
 
 function buildTestViewModel(): GlobeViewModel {
-  const result = resolveDemandTurn(WORLD_SNAPSHOT.demandInput);
+  const world = resolveDiskWorld(0);
+  const result = resolveDemandTurn(world.demandInput);
   if (!result.ok) {
     throw new Error('Expected valid demand snapshot for Canvas2DGlobe tests.');
   }
-  return buildGlobeViewModel(WORLD_SNAPSHOT, result.snapshot, 1);
+  return buildGlobeViewModel(world, result.snapshot, 0);
 }
 
 function buildEmptyViewModel(base: GlobeViewModel): GlobeViewModel {

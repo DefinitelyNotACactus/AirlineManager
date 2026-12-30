@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test';
 
 const EXPECTED_TITLE = 'AirlineManager — Turn-Based Airline Simulation';
 const BUILD_STAMP_PATTERN = /^Build v\d+\.\d+\.\d+ · ([0-9a-f]{7}|dev)$/;
+const DATA_JSON_PREFIX = '/AirlineManager/data/';
+const MANIFEST_PATH = '/AirlineManager/data/manifest.json';
+const EXPECTED_MIN_DATA_JSON_FILES = 11;
 
 const VIEWPORTS = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -20,6 +23,22 @@ function isAllowedRequestUrl(rawUrl: string, expectedOrigin: string): boolean {
   }
 }
 
+function getDataJsonPathname(rawUrl: string, expectedOrigin: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (
+      parsed.origin === expectedOrigin &&
+      parsed.pathname.startsWith(DATA_JSON_PREFIX) &&
+      parsed.pathname.endsWith('.json')
+    ) {
+      return parsed.pathname;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 for (const viewport of VIEWPORTS) {
   test(`renders live globe HUD cleanly on ${viewport.name} (${viewport.width}x${viewport.height})`, async ({
     page,
@@ -31,6 +50,7 @@ for (const viewport of VIEWPORTS) {
     const failedRequests: string[] = [];
     const errorResponses: string[] = [];
     const thirdPartyRequests: string[] = [];
+    const dataJsonPaths: string[] = [];
 
     page.on('console', (message) => {
       if (message.type() === 'error') {
@@ -46,6 +66,13 @@ for (const viewport of VIEWPORTS) {
     page.on('response', (response) => {
       if (response.status() >= 400) {
         errorResponses.push(`${response.status()} ${response.url()}`);
+        return;
+      }
+      if (response.status() === 200) {
+        const dataPath = getDataJsonPathname(response.url(), expectedOrigin);
+        if (dataPath !== null) {
+          dataJsonPaths.push(dataPath);
+        }
       }
     });
     page.on('request', (request) => {
@@ -75,6 +102,9 @@ for (const viewport of VIEWPORTS) {
 
     const canvas = page.locator('[data-testid="globe-viewport"] canvas');
     await expect(canvas).toBeVisible({ timeout: 10_000 });
+
+    expect(dataJsonPaths).toContain(MANIFEST_PATH);
+    expect(new Set(dataJsonPaths).size).toBeGreaterThanOrEqual(EXPECTED_MIN_DATA_JSON_FILES);
 
     const hasNoHorizontalOverflow = await page.evaluate<boolean>(
       'document.documentElement.scrollWidth <= window.innerWidth',

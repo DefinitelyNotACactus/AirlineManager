@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "default",
+  "name": "2026 Modern Network",
+  "startYear": 2026,
+  "startMonthIndex": 11,
+  "playerAirlineId": "meridian",
+  "eraConfig": {
+    "maxStops": 1,
+    "minShareCutoff": 0.005,
+    "maxSpilloverIterations": 10,
+    "spilloverResidualThreshold": 0.01
+  },
+  "alliances": [
+    {
+      "id": "meridian-global",
+      "airlineIds": ["meridian", "eurowing", "pacificstar"]
+    },
+    {
+      "id": "americas-alliance",
+      "airlineIds": ["solair", "andesjet"]
+    }
+  ],
+  "previewBaseline": {
+    "cash": 148500000,
+    "profitLoss": 12400000,
+    "debt": 62000000,
+    "cargoTons": 4820
+  }
+}

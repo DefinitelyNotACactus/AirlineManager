@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { advanceTurn, createInitialState } from '@/engine';
-import type { SimulationState } from '@/engine';
+import {
+  DEFAULT_DATASET_VERSION,
+  DEFAULT_SCENARIO_ID,
+  advanceTurn,
+  createEmptyWorldDelta,
+  createInitialState,
+} from '@/engine';
+import type { CampaignWorldDelta, SimulationState } from '@/engine';
 import {
   CURRENT_SCHEMA_VERSION,
   MAX_UINT32,
@@ -29,14 +35,115 @@ function createMemoryStorage(): StorageLike & { readonly data: Map<string, strin
   };
 }
 
+function makeRichWorldDelta(): CampaignWorldDelta {
+  return {
+    regions: {
+      lon: {
+        populationMul: 1.05,
+        populationAdd: 1000,
+        gdpPerCapitaMul: 1.02,
+        gdpPerCapitaAdd: 500,
+        tourismAppealMul: 1.1,
+        tourismAppealAdd: 0.05,
+        businessIndexMul: 0.95,
+        businessIndexAdd: -0.02,
+      },
+    },
+    airports: {
+      lhr: {
+        maxRunwayFt: 13000,
+        minConnectionMinutes: 45,
+        transferFrictionMinutes: 10,
+        activeOverride: true,
+      },
+    },
+    bridges: {
+      'lon|lhr': {
+        travelMinutes: 30,
+        transitCost: 15.5,
+        accessType: 'rail',
+      },
+    },
+    affinities: {
+      'fra|lon': {
+        affinityMultiplierMul: 1.25,
+        railCompetitionFactor: 0.4,
+        oneWayShareOverride: 0,
+      },
+    },
+    modifiers: [
+      {
+        id: 'mod-region-mul',
+        targetType: 'region',
+        targetId: 'lon',
+        field: 'population',
+        op: 'mul',
+        value: 1.2,
+        expiresTurn: 5,
+      },
+      {
+        id: 'mod-country-add',
+        targetType: 'country',
+        targetId: 'GB',
+        field: 'tourismAppeal',
+        op: 'add',
+        value: 0.1,
+        expiresTurn: 6,
+      },
+      {
+        id: 'mod-airport-add',
+        targetType: 'airport',
+        targetId: 'lhr',
+        field: 'minConnectionMinutes',
+        op: 'add',
+        value: 15,
+        expiresTurn: 7,
+      },
+      {
+        id: 'mod-bridge-mul',
+        targetType: 'bridge',
+        targetId: 'lon|lhr',
+        field: 'travelMinutes',
+        op: 'mul',
+        value: 1.1,
+        expiresTurn: 8,
+      },
+      {
+        id: 'mod-affinity-mul',
+        targetType: 'affinity',
+        targetId: 'fra|lon',
+        field: 'affinityMultiplier',
+        op: 'mul',
+        value: 1.5,
+        expiresTurn: 9,
+      },
+    ],
+  };
+}
+
 describe('serializeSave and deserializeSave', () => {
-  it('round-trips valid v1 simulation states including numeric boundaries', () => {
+  it('round-trips valid v2 simulation states including numeric boundaries and full world deltas', () => {
     const progressed = advanceTurn(advanceTurn(createInitialState(2025)));
+    const withWorldDelta = createInitialState(555, {
+      datasetVersion: 'world-custom-2027.01',
+      scenarioId: 'default',
+      worldDelta: makeRichWorldDelta(),
+    });
     const states: SimulationState[] = [
       createInitialState(0),
       progressed,
-      { seed: MAX_UINT32, rngState: MAX_UINT32, turn: Number.MAX_SAFE_INTEGER },
+      withWorldDelta,
+      {
+        seed: MAX_UINT32,
+        rngState: MAX_UINT32,
+        turn: Number.MAX_SAFE_INTEGER,
+        datasetVersion: DEFAULT_DATASET_VERSION,
+        scenarioId: DEFAULT_SCENARIO_ID,
+        worldDelta: createEmptyWorldDelta(),
+      },
     ];
+
+    expect(CURRENT_SCHEMA_VERSION).toBe(2);
 
     for (const state of states) {
       const json = serializeSave(state);
@@ -54,8 +161,28 @@ describe('serializeSave and deserializeSave', () => {
     }
   });
 
+  it('upgrades valid v1 JSON saves losslessly to v2 on deserializeSave', () => {
+    const v1Json = JSON.stringify({
+      schemaVersion: 1,
+      state: { seed: 42, rngState: 99, turn: 12 },
+    });
+
+    const restored = deserializeSave(v1Json);
+    expect(restored).toEqual({
+      ok: true,
+      state: {
+        seed: 42,
+        rngState: 99,
+        turn: 12,
+        datasetVersion: DEFAULT_DATASET_VERSION,
+        scenarioId: DEFAULT_SCENARIO_ID,
+        worldDelta: createEmptyWorldDelta(),
+      },
+    });
+  });
+
   it('rejects corrupt JSON without throwing', () => {
-    for (const corrupt of ['', '   ', '{broken', '{"schemaVersion":1']) {
+    for (const corrupt of ['', '   ', '{broken', '{"schemaVersion":2']) {
       const result = deserializeSave(corrupt);
       expect(result.ok).toBe(false);
       if (!result.ok) {
@@ -66,14 +193,24 @@ describe('serializeSave and deserializeSave', () => {
   });
 
   it('rejects out-of-range numeric fields and unexpected extra properties', () => {
+    const baseState = {
+      seed: 0,
+      rngState: 0,
+      turn: 0,
+      datasetVersion: DEFAULT_DATASET_VERSION,
+      scenarioId: DEFAULT_SCENARIO_ID,
+      worldDelta: createEmptyWorldDelta(),
+    };
     const invalidPayloads = [
-      { schemaVersion: 1, state: { seed: 0, rngState: 0, turn: -1.5 } },
-      { schemaVersion: 1, state: { seed: 0, rngState: 0, turn: -1 } },
-      { schemaVersion: 1, state: { seed: 0, rngState: 0, turn: Number.MAX_SAFE_INTEGER + 2 } },
-      { schemaVersion: 1, state: { seed: -1, rngState: 0, turn: 0 } },
-      { schemaVersion: 1, state: { seed: MAX_UINT32 + 1, rngState: 0, turn: 0 } },
-      { schemaVersion: 1, state: { seed: 0, rngState: 1.5, turn: 0 } },
-      { schemaVersion: 1, state: { seed: 0, rngState: MAX_UINT32 + 1, turn: 0 } },
+      { schemaVersion: 2, state: { ...baseState, turn: -1.5 } },
+      { schemaVersion: 2, state: { ...baseState, turn: -1 } },
+      { schemaVersion: 2, state: { ...baseState, turn: Number.MAX_SAFE_INTEGER + 2 } },
+      { schemaVersion: 2, state: { ...baseState, seed: -1 } },
+      { schemaVersion: 2, state: { ...baseState, seed: MAX_UINT32 + 1 } },
+      { schemaVersion: 2, state: { ...baseState, rngState: 1.5 } },
+      { schemaVersion: 2, state: { ...baseState, rngState: MAX_UINT32 + 1 } },
+      { schemaVersion: 2, state: { ...baseState, extra: 1 } },
+      { schemaVersion: 2, extra: true, state: baseState },
       { schemaVersion: 1, state: { seed: 0, rngState: 0, turn: 0, extra: 1 } },
       { schemaVersion: 1, extra: true, state: { seed: 0, rngState: 0, turn: 0 } },
     ];
@@ -91,11 +228,11 @@ describe('serializeSave and deserializeSave', () => {
   it('rejects missing, non-integer, past, and future schema versions', () => {
     const invalidVersions = [
       { state: { seed: 1, rngState: 1, turn: 0 } },
-      { schemaVersion: '1', state: { seed: 1, rngState: 1, turn: 0 } },
-      { schemaVersion: 1.5, state: { seed: 1, rngState: 1, turn: 0 } },
+      { schemaVersion: '2', state: { seed: 1, rngState: 1, turn: 0 } },
+      { schemaVersion: 2.5, state: { seed: 1, rngState: 1, turn: 0 } },
       { schemaVersion: 0, state: { seed: 1, rngState: 1, turn: 0 } },
       { schemaVersion: -1, state: { seed: 1, rngState: 1, turn: 0 } },
-      { schemaVersion: 2, state: { seed: 1, rngState: 1, turn: 0 } },
+      { schemaVersion: 3, state: { seed: 1, rngState: 1, turn: 0 } },
     ];
 
     for (const payload of invalidVersions) {
@@ -137,7 +274,17 @@ describe('loadSave, saveGame, and clearSave', () => {
       removeItem: () => undefined,
     };
 
-    const result = saveGame({ seed: 0, rngState: 0, turn: -1.5 }, storage);
+    const result = saveGame(
+      {
+        seed: 0,
+        rngState: 0,
+        turn: -1.5,
+        datasetVersion: DEFAULT_DATASET_VERSION,
+        scenarioId: DEFAULT_SCENARIO_ID,
+        worldDelta: createEmptyWorldDelta(),
+      },
+      storage,
+    );
 
     expect(result.ok).toBe(false);
     expect(setItem).not.toHaveBeenCalled();

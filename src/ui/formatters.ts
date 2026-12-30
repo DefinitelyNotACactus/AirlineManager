@@ -1,5 +1,4 @@
-import { formatTurnLabel } from '@/data/worldSnapshot';
-import type { CabinClass, PassengerSegment } from '@/engine';
+import { formatTurnLabel, type CabinClass, type PassengerSegment } from '@/engine';
 
 export { formatTurnLabel };
 

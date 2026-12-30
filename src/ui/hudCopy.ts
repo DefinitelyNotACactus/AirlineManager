@@ -13,3 +13,17 @@ export const TURN_ERROR_MESSAGE =
 export const PURE_AIRSIDE_HUB_NOTICE = 'Pure airside connecting hub (no local ground catchment)';
 
 export const HIDDEN_BY_FILTERS_NOTICE = 'Hidden by current filters';
+
+export const WORLD_LOADING_MESSAGE = 'Loading world data...';
+
+export const WORLD_UNAVAILABLE_MESSAGE = 'World data is currently unavailable.';
+
+export const WORLD_LOAD_ERROR_MESSAGE = 'Unable to load world data. Please try again.';
+
+export const DATASET_VERSION_MISMATCH_MESSAGE =
+  'This save was created with a different world dataset version. Continuing with the current map data.';
+
+export const SCENARIO_MISMATCH_MESSAGE =
+  'This save was created for a different scenario. Starting a fresh campaign with the current map data.';
+
+export const EMPTY_ATTRIBUTIONS_MESSAGE = 'No dataset attributions are currently loaded.';
