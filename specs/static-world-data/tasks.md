@@ -28,10 +28,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T3b: Async Static Dataset Fetch Loader & `src/data/` Barrel
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/data/fetchDataset.ts`, `src/data/index.ts`, `eslint.config.mjs`, `vitest.config.ts`, `tests/data/`.
 - **Covers:** R1, R3, AC1, AC2
 - **Done When:** `src/data/fetchDataset.ts` implements `fetchWorldDataset({ baseUrl, scenarioId?, fetchFn?, signal? })` with trailing-slash `baseUrl` normalization, global-`fetch` availability checks, `Promise.all` parallel loading of world + scenario JSON files, and calm `DataResult` error handling across HTTP non-2xx, unknown `scenarioId`, abort/network rejections, and invalid JSON; `src/data/index.ts` re-exports the public `src/data/` API; `eslint.config.mjs` scopes `src/data/fetchDataset.ts` globals strictly to `fetch`, `Response`, and `AbortSignal` while forbidding DOM/storage/timers/Node globals; `vitest.config.ts` enforces `>= 90%` per-file lines/branches on `src/data/fetchDataset.ts`; unit tests pass with `pnpm run verify:fast` green.
+- **Handoff:** Implemented `src/data/fetchDataset.ts` (`FetchLike`, `FetchWorldDatasetOptions`, `fetchWorldDataset` with `baseUrl` normalization, bare `fetchImpl` invocation, early/post-manifest/post-`Promise.all` `AbortSignal` checks, and calm `DataResult` error handling) and `src/data/index.ts` (re-exporting `tabular`, `codecs`, `parseDataset`, `fetchDataset` without legacy files), plus scoped `eslint.config.mjs` globals and `vitest.config.ts` `>= 90%` per-file coverage. Verifier (Gemini Neon) caught a missing post-`Promise.all` abort check in Round 1; fixed and converged with `0 BLOCKERS | 0 NITS` in Round 2 (98.5% lines / 98.07% branches, 38/38 files, 442/442 tests passing).
 
 ## T4: Static Tabular World & Default Scenario JSON Assets, `@tests/*` Config & Parity Proof
 

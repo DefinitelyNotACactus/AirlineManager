@@ -46,6 +46,7 @@ export default defineConfig({
         'src/data/tabular.ts',
         'src/data/codecs.ts',
         'src/data/parseDataset.ts',
+        'src/data/fetchDataset.ts',
       ],
       exclude: ['src/engine/index.ts'],
       thresholds: {
@@ -75,6 +76,11 @@ export default defineConfig({
           perFile: true,
         },
         'src/data/parseDataset.ts': {
+          lines: 90,
+          branches: 90,
+          perFile: true,
+        },
+        'src/data/fetchDataset.ts': {
           lines: 90,
           branches: 90,
           perFile: true,

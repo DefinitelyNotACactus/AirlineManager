@@ -308,6 +308,24 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/data/fetchDataset.ts'],
+    languageOptions: {
+      globals: {
+        fetch: 'readonly',
+        Response: 'readonly',
+        AbortSignal: 'readonly',
+      },
+    },
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...createPureRestrictedGlobals('src/data/fetchDataset.ts').filter(
+          (entry) => entry.name !== 'fetch',
+        ),
+      ],
+    },
+  },
+  {
     files: ['src/renderer/**/*.{js,mjs,cjs,ts,tsx,mts,cts}'],
     rules: {
       'no-restricted-imports': [
