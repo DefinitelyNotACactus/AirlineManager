@@ -419,7 +419,7 @@ describe('GlobeScene', () => {
     const airportsOverlay = createMockOverlay('airports');
     const scene = createGlobeScene({
       initialCamera: { lat: targetAirport.lat, lon: targetAirport.lon, zoom: 1.5 },
-      extraOverlays: [airportsOverlay],
+      overrideOverlays: [airportsOverlay],
     });
     const selections: (SelectionEntity | null)[] = [];
     scene.onSelect((entity) => selections.push(entity));
@@ -467,5 +467,21 @@ describe('GlobeScene', () => {
 
     scene.dispose();
     harness.cleanup();
+  });
+
+  it('throws when extraOverlays duplicates a built-in overlay id or overrideOverlays targets an unknown id', () => {
+    expect(() => {
+      createGlobeScene({ extraOverlays: [createMockOverlay('airports')] });
+    }).toThrow('Overlay "airports" is already registered.');
+
+    expect(() => {
+      createGlobeScene({ overrideOverlays: [createMockOverlay('nonexistent-overlay')] });
+    }).toThrow('Override overlay id(s) did not match any built-in overlay: nonexistent-overlay.');
+
+    expect(() => {
+      createGlobeScene({
+        overrideOverlays: [createMockOverlay('airports'), createMockOverlay('airports')],
+      });
+    }).toThrow('Override overlay "airports" is already specified.');
   });
 });

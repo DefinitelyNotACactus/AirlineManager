@@ -805,4 +805,81 @@ describe('createGlobeScene built-in overlay wiring', () => {
     resources.dispose();
     scheduler.dispose();
   });
+
+  it('calls onResize on resize without calling update on other overlays', () => {
+    const vm = buildTestViewModel();
+    let otherUpdateCount = 0;
+    let otherResizeCount = 0;
+    const observerOverlay = {
+      descriptor: {
+        id: 'resize-spy',
+        label: 'Resize Spy',
+        order: 99,
+        defaultVisible: true,
+        toggleable: true,
+      },
+      mount: (): void => undefined,
+      update: (): void => {
+        otherUpdateCount += 1;
+      },
+      onResize: (): void => {
+        otherResizeCount += 1;
+      },
+      setVisible: (): void => undefined,
+      dispose: (): void => undefined,
+    };
+
+    const scene = createGlobeScene({ extraOverlays: [observerOverlay] });
+    const hostElement = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    hostElement.appendChild(canvas);
+    let viewport = { width: 800, height: 600, dpr: 1 };
+    const scheduler = createRenderScheduler({
+      onFrame: () => false,
+      requestAnimationFrame: () => 1,
+      cancelAnimationFrame: () => undefined,
+    });
+    const resources = createResourceRegistry();
+
+    const captured: { scene: Scene | null } = { scene: null };
+    const ctx: SceneMountContext = {
+      hostElement,
+      canvas,
+      scheduler,
+      resources,
+      qualityTier: 'high',
+      reducedMotion: true,
+      renderOnce: (s: Scene) => {
+        captured.scene = s;
+      },
+      getViewportSize: () => viewport,
+    };
+
+    scene.mount(ctx);
+    scene.setViewModel(vm);
+    scene.renderFrame(100);
+    expect(otherUpdateCount).toBe(1);
+    expect(otherResizeCount).toBe(0);
+
+    viewport = { width: 1024, height: 768, dpr: 2 };
+    scene.resize(1024, 768, 2);
+
+    expect(otherUpdateCount).toBe(1);
+    expect(otherResizeCount).toBe(1);
+
+    const routesObj = captured.scene?.getObjectByName('routes-ribbons');
+    expect(routesObj).toBeInstanceOf(Mesh);
+    if (routesObj instanceof Mesh && routesObj.material instanceof ShaderMaterial) {
+      const uniform: unknown = routesObj.material.uniforms.uViewport?.value;
+      expect(uniform).toBeInstanceOf(Vector2);
+      if (uniform instanceof Vector2) {
+        expect(uniform.x).toBe(1024);
+        expect(uniform.y).toBe(768);
+      }
+    }
+
+    scene.dispose();
+    resources.dispose();
+    scheduler.dispose();
+  });
 });

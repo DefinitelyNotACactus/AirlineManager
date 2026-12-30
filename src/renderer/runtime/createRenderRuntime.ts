@@ -205,7 +205,14 @@ export function createRenderRuntime(options: RenderRuntimeOptions = {}): RenderR
   const qualityTier = options.qualityTier ?? detectQualityTier();
   const reducedMotion = options.reducedMotion ?? detectReducedMotion();
   const antialias = qualityTier !== 'low';
+  const ownsCanvas = options.canvas === undefined;
   const canvas = options.canvas ?? document.createElement('canvas');
+  if (ownsCanvas) {
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.display = 'block';
+    canvas.style.touchAction = 'none';
+  }
 
   let context: WebGL2RenderingContext | null;
   try {

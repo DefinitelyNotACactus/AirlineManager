@@ -176,9 +176,9 @@ describe('App Globe HUD', () => {
     expect(footer.querySelectorAll('a')).toHaveLength(0);
 
     const turn1 = getInitialPlayerTotals();
-    expect(screen.getByTestId('kpi-revenue').textContent).toContain(formatMillions(turn1.revenue));
-    expect(screen.getByTestId('kpi-pax').textContent).toContain(formatInteger(turn1.boarded));
-    expect(screen.getByTestId('kpi-turn').textContent).toContain('Dec 2026');
+    expect(screen.getByTestId('kpi-revenue-value').textContent).toBe(formatMillions(turn1.revenue));
+    expect(screen.getByTestId('kpi-pax-value').textContent).toBe(formatInteger(turn1.boarded));
+    expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Dec 2026');
 
     for (const previewTestId of ['kpi-cash', 'kpi-profit-loss', 'kpi-debt', 'kpi-cargo']) {
       const el = screen.getByTestId(previewTestId);
@@ -221,9 +221,9 @@ describe('App Globe HUD', () => {
     const turn2 = getTurnTwoPlayerTotals();
     fireEvent.click(screen.getByTestId('btn-next-turn'));
 
-    expect(screen.getByTestId('kpi-turn').textContent).toContain('Jan 2027');
-    expect(screen.getByTestId('kpi-revenue').textContent).toContain(formatMillions(turn2.revenue));
-    expect(screen.getByTestId('kpi-pax').textContent).toContain(formatInteger(turn2.boarded));
+    expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Jan 2027');
+    expect(screen.getByTestId('kpi-revenue-value').textContent).toBe(formatMillions(turn2.revenue));
+    expect(screen.getByTestId('kpi-pax-value').textContent).toBe(formatInteger(turn2.boarded));
   });
 
   it('renders dynamic overlay toggles, filters, and camera presets', async () => {
@@ -313,6 +313,7 @@ describe('App Globe HUD', () => {
     fireEvent.click(screen.getByTestId('btn-attribution'));
     const popover = screen.getByTestId('attribution-popover');
     expect(popover.textContent).toContain(DATA_ATTRIBUTIONS[0]?.title ?? '');
+    expect(popover.textContent).toContain('Natural Earth');
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('attribution-popover')).toBeNull();

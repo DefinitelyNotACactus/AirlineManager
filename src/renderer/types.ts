@@ -132,8 +132,10 @@ export interface OverlayDescriptor {
 
 export type TerrainPreset = 'earth' | 'slate';
 
+export type AirlineFilter = 'ALL' | (string & {});
+
 export interface GlobeFilters {
-  readonly airlineId: string;
+  readonly airlineId: AirlineFilter;
   readonly cabinClass: CabinClass | 'ALL';
   readonly spillOnly: boolean;
   readonly terrainPreset: TerrainPreset;

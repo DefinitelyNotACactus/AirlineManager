@@ -54,7 +54,10 @@ export function TopBar(props: TopBarProps): JSX.Element {
           <span class="text-[10px] font-medium tracking-wide text-slate-400 uppercase">
             Revenue
           </span>
-          <span class="font-mono text-xs font-semibold text-emerald-300 tabular-nums sm:text-sm">
+          <span
+            data-testid="kpi-revenue-value"
+            class="font-mono text-xs font-semibold text-emerald-300 tabular-nums sm:text-sm"
+          >
             {formatMillions(props.playerRevenue)}
           </span>
         </div>
@@ -66,7 +69,10 @@ export function TopBar(props: TopBarProps): JSX.Element {
           <span class="text-[10px] font-medium tracking-wide text-slate-400 uppercase">
             Pax (Last Turn)
           </span>
-          <span class="font-mono text-xs font-semibold text-sky-300 tabular-nums sm:text-sm">
+          <span
+            data-testid="kpi-pax-value"
+            class="font-mono text-xs font-semibold text-sky-300 tabular-nums sm:text-sm"
+          >
             {formatInteger(props.playerBoarded)}
           </span>
         </div>
@@ -78,7 +84,10 @@ export function TopBar(props: TopBarProps): JSX.Element {
           <span class="text-[10px] font-medium tracking-wide text-slate-400 uppercase">
             Current Turn
           </span>
-          <span class="font-mono text-xs font-semibold text-white tabular-nums sm:text-sm">
+          <span
+            data-testid="kpi-turn-value"
+            class="font-mono text-xs font-semibold text-white tabular-nums sm:text-sm"
+          >
             {props.turnLabel}
           </span>
         </div>

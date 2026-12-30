@@ -371,6 +371,10 @@ export function createRoutesOverlay(): GlobeOverlay {
       syncVisibility();
     },
 
+    onResize(ctx: GlobeOverlayContext): void {
+      syncViewport(ctx);
+    },
+
     setVisible(visible: boolean): void {
       overlayVisible = visible;
       syncVisibility();
