@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_DATASET_VERSION,
+  DEFAULT_SCENARIO_ID,
+  createEmptyWorldDelta,
   resolveDemandTurn,
   type AirportNode,
   type DemandDiagnostics,
@@ -9,9 +12,11 @@ import {
   type GroundBridge,
   type OdMarketSnapshot,
   type RegionAirlineSnapshot,
+  type RegionDisplayMeta,
   type RegionNode,
+  type ResolvedWorld,
 } from '@/engine';
-import { WORLD_SNAPSHOT, advanceWorldMonth } from '@/data/worldSnapshot';
+import { resolveDiskWorld } from '@tests/helpers/loadDiskDataset';
 import {
   ROUTE_COLOR_HIGH_LOAD_HEX,
   ROUTE_COLOR_NORMAL_HEX,
@@ -34,7 +39,6 @@ import {
   ROUTE_BASE_RADIUS,
   ROUTE_MAX_ARCH_HEIGHT,
   type GlobeFilters,
-  type WorldSnapshot,
 } from '@/renderer/types';
 import {
   CABIN_BIT_MASK,
@@ -68,7 +72,7 @@ function makeEmptySnapshot(): DemandSnapshot {
   };
 }
 
-function makeFixtureWorld(): WorldSnapshot {
+function makeFixtureWorld(): ResolvedWorld {
   const regions: readonly RegionNode[] = [
     {
       id: 'reg-b',
@@ -239,6 +243,8 @@ function makeFixtureWorld(): WorldSnapshot {
 
   return {
     asOf: '2026-12',
+    datasetVersion: DEFAULT_DATASET_VERSION,
+    scenarioId: DEFAULT_SCENARIO_ID,
     startYear: 2026,
     startMonthIndex: 11,
     playerAirlineId: 'air-1',
@@ -249,14 +255,88 @@ function makeFixtureWorld(): WorldSnapshot {
       flightEdges,
     },
     airportsMeta: {
-      AAA: { id: 'AAA', name: 'Alpha', city: 'Alpha City', countryCode: 'BR' },
-      BBB: { id: 'BBB', name: 'Beta', city: 'Beta City', countryCode: 'US' },
-      HUB: { id: 'HUB', name: 'Airside Hub', city: 'Hub City', countryCode: 'QA' },
+      AAA: {
+        id: 'AAA',
+        iata: 'AAA',
+        icao: 'SAAA',
+        name: 'Alpha',
+        city: 'Alpha City',
+        countryCode: 'BR',
+        elevationFt: 2461,
+        maxRunwayFt: 12139,
+        displayTier: 1,
+        openedYear: null,
+        closedYear: null,
+      },
+      BBB: {
+        id: 'BBB',
+        iata: 'BBB',
+        icao: 'KBBB',
+        name: 'Beta',
+        city: 'Beta City',
+        countryCode: 'US',
+        elevationFt: 13,
+        maxRunwayFt: 14511,
+        displayTier: 1,
+        openedYear: null,
+        closedYear: null,
+      },
+      HUB: {
+        id: 'HUB',
+        iata: 'HUB',
+        icao: 'OTHH',
+        name: 'Airside Hub',
+        city: 'Hub City',
+        countryCode: 'QA',
+        elevationFt: 13,
+        maxRunwayFt: 15912,
+        displayTier: 1,
+        openedYear: null,
+        closedYear: null,
+      },
     },
     regionsMeta: {
-      'reg-a': { id: 'reg-a', name: 'Region A', countryCode: 'BR' },
-      'reg-b': { id: 'reg-b', name: 'Region B', countryCode: 'US' },
-      'reg-c': { id: 'reg-c', name: 'Region C', countryCode: 'GB' },
+      'reg-a': {
+        id: 'reg-a',
+        name: 'Region A',
+        countryCode: 'BR',
+        landmassId: 'south-america',
+        languageGroup: 'portuguese',
+      },
+      'reg-b': {
+        id: 'reg-b',
+        name: 'Region B',
+        countryCode: 'US',
+        landmassId: 'north-america',
+        languageGroup: 'english',
+      },
+      'reg-c': {
+        id: 'reg-c',
+        name: 'Region C',
+        countryCode: 'GB',
+        landmassId: 'great-britain',
+        languageGroup: 'english',
+      },
+    },
+    bridgesMeta: {
+      'reg-a|AAA': {
+        id: 'reg-a|AAA',
+        regionId: 'reg-a',
+        airportId: 'AAA',
+        accessType: 'metro',
+      },
+      'reg-b|BBB': {
+        id: 'reg-b|BBB',
+        regionId: 'reg-b',
+        airportId: 'BBB',
+        accessType: 'urban',
+      },
+      'reg-c|CCC': {
+        id: 'reg-c|CCC',
+        regionId: 'reg-c',
+        airportId: 'CCC',
+        accessType: 'rail',
+      },
     },
     airlinesMeta: {
       'air-1': { id: 'air-1', name: 'Meridian Test', iataCode: 'MT', colorHex: 0x38bdf8 },
@@ -268,6 +348,7 @@ function makeFixtureWorld(): WorldSnapshot {
       debt: 3,
       cargoTons: 4,
     },
+    warnings: [],
   };
 }
 
@@ -535,6 +616,41 @@ describe('buildGlobeViewModel', () => {
     expect(vm.warnings[0]).toContain('r-coincident');
   });
 
+  it('merges upstream world warnings ahead of renderer warnings without mutating input warnings', () => {
+    const upstreamWarnings = Object.freeze([
+      'Skipped unknown region delta: reg-ghost.',
+      'Skipped unknown airport delta: ZZZ.',
+    ]);
+    const world: ResolvedWorld = {
+      ...makeFixtureWorld(),
+      warnings: upstreamWarnings,
+    };
+    const vm = buildGlobeViewModel(world, makeFixtureSnapshot(), 0);
+    expect(vm.warnings).not.toBe(upstreamWarnings);
+    expect(upstreamWarnings).toEqual([
+      'Skipped unknown region delta: reg-ghost.',
+      'Skipped unknown airport delta: ZZZ.',
+    ]);
+    expect(vm.warnings).toHaveLength(3);
+    expect(vm.warnings[0]).toBe('Skipped unknown region delta: reg-ghost.');
+    expect(vm.warnings[1]).toBe('Skipped unknown airport delta: ZZZ.');
+    expect(vm.warnings[2]).toContain('r-coincident');
+
+    const orphanWorld = resolveDiskWorld(0, {
+      ...createEmptyWorldDelta(),
+      regions: { 'ghost-region': { populationMul: 1.1 } },
+    });
+    expect(orphanWorld.warnings.length).toBeGreaterThan(0);
+    const orphanTurn = resolveDemandTurn(orphanWorld.demandInput);
+    expect(orphanTurn.ok).toBe(true);
+    if (!orphanTurn.ok) {
+      return;
+    }
+    const orphanVm = buildGlobeViewModel(orphanWorld, orphanTurn.snapshot, 0);
+    expect(orphanVm.warnings).toEqual(orphanWorld.warnings);
+    expect(orphanVm.warnings).not.toBe(orphanWorld.warnings);
+  });
+
   it('aggregates symmetric OD chords undirected and sorts region airlines deterministically', () => {
     const vm = buildGlobeViewModel(makeFixtureWorld(), makeFixtureSnapshot(), 1);
     expect(vm.odChords).toHaveLength(1);
@@ -557,7 +673,7 @@ describe('buildGlobeViewModel', () => {
     const baseSnapshot = makeFixtureSnapshot();
     const baseline = JSON.stringify(buildGlobeViewModel(baseWorld, baseSnapshot, 1));
 
-    const shuffledWorld: WorldSnapshot = {
+    const shuffledWorld: ResolvedWorld = {
       ...baseWorld,
       demandInput: {
         ...baseWorld.demandInput,
@@ -616,7 +732,7 @@ describe('buildGlobeViewModel', () => {
     expect(getSelectedAirportOdChords(vm, 'AAA').map((c) => c.id)).toEqual(['reg-a|reg-b']);
     expect(getSelectedAirportOdChords(vm, 'MISSING')).toEqual([]);
 
-    const dualBridgeWorld: WorldSnapshot = {
+    const dualBridgeWorld: ResolvedWorld = {
       ...makeFixtureWorld(),
       demandInput: {
         ...makeFixtureWorld().demandInput,
@@ -673,7 +789,7 @@ describe('buildGlobeViewModel', () => {
       }),
     ).toBeNull();
 
-    const emptyWorld: WorldSnapshot = {
+    const emptyWorld: ResolvedWorld = {
       ...makeFixtureWorld(),
       demandInput: { regions: [], airports: [], groundBridges: [], flightEdges: [] },
     };
@@ -685,7 +801,7 @@ describe('buildGlobeViewModel', () => {
 
   it('caps global OD chords to 25 and per-region OD chords to 12', () => {
     const regions: RegionNode[] = [];
-    const regionsMeta: Record<string, { id: string; name: string; countryCode: string }> = {};
+    const regionsMeta: Record<string, RegionDisplayMeta> = {};
     for (let i = 0; i < 16; i += 1) {
       const id = `r-${String(i).padStart(2, '0')}`;
       regions.push({
@@ -698,7 +814,13 @@ describe('buildGlobeViewModel', () => {
         businessIndex: 0.6,
         seasonalityFactor: 1,
       });
-      regionsMeta[id] = { id, name: id, countryCode: 'XX' };
+      regionsMeta[id] = {
+        id,
+        name: id,
+        countryCode: 'XX',
+        landmassId: 'test-landmass',
+        languageGroup: 'test-lang',
+      };
     }
 
     const odMarkets: OdMarketSnapshot[] = [];
@@ -730,7 +852,7 @@ describe('buildGlobeViewModel', () => {
       }
     }
 
-    const world: WorldSnapshot = {
+    const world: ResolvedWorld = {
       ...makeFixtureWorld(),
       demandInput: { regions, airports: [], groundBridges: [], flightEdges: [] },
       regionsMeta,
@@ -748,13 +870,14 @@ describe('buildGlobeViewModel', () => {
     expect(vm.odChordsByRegion['r-00']).toHaveLength(MAX_REGION_OD_CHORDS);
   });
 
-  it('builds a real ViewModel from WORLD_SNAPSHOT and resolves within 16ms at 120 regions / 250 airports / 2,000 edges', () => {
-    const turnResult = resolveDemandTurn(advanceWorldMonth(WORLD_SNAPSHOT, 1));
+  it('builds a real ViewModel from resolved disk world and resolves within 16ms at 120 regions / 250 airports / 2,000 edges', () => {
+    const diskWorld = resolveDiskWorld(0);
+    const turnResult = resolveDemandTurn(diskWorld.demandInput);
     expect(turnResult.ok).toBe(true);
     if (!turnResult.ok) {
       return;
     }
-    const liveVm = buildGlobeViewModel(WORLD_SNAPSHOT, turnResult.snapshot, 1);
+    const liveVm = buildGlobeViewModel(diskWorld, turnResult.snapshot, 0);
     expect(liveVm.airports.length).toBeGreaterThanOrEqual(28);
     expect(liveVm.routes.length).toBeGreaterThanOrEqual(70);
     expect(liveVm.playerRevenueTotal).toBeGreaterThan(0);
@@ -834,7 +957,7 @@ describe('buildGlobeViewModel', () => {
       });
     }
 
-    const scaleWorld: WorldSnapshot = {
+    const scaleWorld: ResolvedWorld = {
       ...makeFixtureWorld(),
       demandInput: { regions, airports, groundBridges, flightEdges },
     };
@@ -1007,21 +1130,22 @@ describe('buildGlobeViewModel', () => {
   });
 
   it('is bit-identical under permutation on real floating-point DemandSnapshot outputs', () => {
-    const turnResult = resolveDemandTurn(advanceWorldMonth(WORLD_SNAPSHOT, 1));
+    const diskWorld = resolveDiskWorld(0);
+    const turnResult = resolveDemandTurn(diskWorld.demandInput);
     expect(turnResult.ok).toBe(true);
     if (!turnResult.ok) {
       return;
     }
 
-    const baseVm = JSON.stringify(buildGlobeViewModel(WORLD_SNAPSHOT, turnResult.snapshot, 1));
-    const shuffledWorld: WorldSnapshot = {
-      ...WORLD_SNAPSHOT,
+    const baseVm = JSON.stringify(buildGlobeViewModel(diskWorld, turnResult.snapshot, 0));
+    const shuffledWorld: ResolvedWorld = {
+      ...diskWorld,
       demandInput: {
-        ...WORLD_SNAPSHOT.demandInput,
-        regions: [...WORLD_SNAPSHOT.demandInput.regions].reverse(),
-        airports: rotateArray(WORLD_SNAPSHOT.demandInput.airports, 7),
-        groundBridges: [...WORLD_SNAPSHOT.demandInput.groundBridges].reverse(),
-        flightEdges: rotateArray(WORLD_SNAPSHOT.demandInput.flightEdges, 19),
+        ...diskWorld.demandInput,
+        regions: [...diskWorld.demandInput.regions].reverse(),
+        airports: rotateArray(diskWorld.demandInput.airports, 7),
+        groundBridges: [...diskWorld.demandInput.groundBridges].reverse(),
+        flightEdges: rotateArray(diskWorld.demandInput.flightEdges, 19),
       },
     };
     const shuffledSnapshot: DemandSnapshot = {
@@ -1031,6 +1155,6 @@ describe('buildGlobeViewModel', () => {
       regionAirlines: [...turnResult.snapshot.regionAirlines].reverse(),
     };
 
-    expect(JSON.stringify(buildGlobeViewModel(shuffledWorld, shuffledSnapshot, 1))).toBe(baseVm);
+    expect(JSON.stringify(buildGlobeViewModel(shuffledWorld, shuffledSnapshot, 0))).toBe(baseVm);
   });
 });

@@ -1,10 +1,16 @@
 import type {
+  AirlineDisplayMeta,
+  AirportDisplayMeta,
   CabinClass,
   DemandDiagnostics,
   DemandEngineInput,
   PassengerSegment,
+  PreviewKpiBaseline,
   RegionAirlineSnapshot,
+  RegionDisplayMeta,
 } from '@/engine';
+
+export type { AirlineDisplayMeta, PreviewKpiBaseline } from '@/engine';
 
 export const GLOBE_RADIUS = 1;
 export const BORDERS_RADIUS = 1.002;
@@ -80,43 +86,21 @@ export interface PickResult {
   readonly screenDistPx: number;
 }
 
-export interface AirportDisplayMeta {
-  readonly id: string;
-  readonly name: string;
-  readonly city: string;
-  readonly countryCode: string;
-}
-
-export interface RegionDisplayMeta {
-  readonly id: string;
-  readonly name: string;
-  readonly countryCode: string;
-}
-
-export interface AirlineDisplayMeta {
-  readonly id: string;
-  readonly name: string;
-  readonly iataCode: string;
-  readonly colorHex: number;
-}
-
-export interface PreviewKpiBaseline {
-  readonly cash: number;
-  readonly profitLoss: number;
-  readonly debt: number;
-  readonly cargoTons: number;
-}
-
 export interface WorldSnapshot {
   readonly asOf: string;
   readonly startYear: number;
   readonly startMonthIndex: number;
   readonly playerAirlineId: string;
   readonly demandInput: DemandEngineInput;
-  readonly airportsMeta: Readonly<Record<string, AirportDisplayMeta>>;
-  readonly regionsMeta: Readonly<Record<string, RegionDisplayMeta>>;
+  readonly airportsMeta: Readonly<
+    Record<string, Pick<AirportDisplayMeta, 'id' | 'name' | 'city' | 'countryCode'>>
+  >;
+  readonly regionsMeta: Readonly<
+    Record<string, Pick<RegionDisplayMeta, 'id' | 'name' | 'countryCode'>>
+  >;
   readonly airlinesMeta: Readonly<Record<string, AirlineDisplayMeta>>;
   readonly previewBaseline: PreviewKpiBaseline;
+  readonly warnings?: readonly string[];
 }
 
 export type OverlayId =

@@ -1,5 +1,6 @@
 import {
   compareUtf16,
+  type AirlineDisplayMeta,
   type AirportNode,
   type CabinClass,
   type DemandSnapshot,
@@ -20,7 +21,6 @@ import {
 import {
   ROUTE_BASE_RADIUS,
   ROUTE_MAX_ARCH_HEIGHT,
-  type AirlineDisplayMeta,
   type AirportNodeVM,
   type CabinSliceVM,
   type GlobeFilters,
@@ -500,7 +500,7 @@ export function buildGlobeViewModel(
   snapshot: DemandSnapshot,
   turnNumber: number,
 ): GlobeViewModel {
-  const warnings: string[] = [];
+  const warnings: string[] = [...(world.warnings ?? [])];
 
   const rawRegions = world.demandInput.regions;
   const sortedRegions = isSortedById(rawRegions)

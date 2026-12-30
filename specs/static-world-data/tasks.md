@@ -44,10 +44,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T5: Decouple `src/renderer/` From `src/data/` & Lock ESLint Boundary
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/renderer/`, `eslint.config.mjs`, `AGENTS.md`, `tests/renderer/`.
 - **Covers:** R1, R6, AC1, AC4
 - **Done When:** All `src/renderer/` source files and `tests/renderer/` consume display-metadata types and `ResolvedWorld` from `@/engine` (zero imports from `@/data` or `@/data/*`); `src/renderer/types.ts` retains transitional type re-exports of `AirlineDisplayMeta` and `PreviewKpiBaseline` (from `@/engine`) plus a transitional `WorldSnapshot` compatibility type (structurally accepting both `ResolvedWorld` and legacy `WORLD_SNAPSHOT` via `Pick<AirportDisplayMeta, 'id' | 'name' | 'city' | 'countryCode'>` / `Pick<RegionDisplayMeta, 'id' | 'name' | 'countryCode'>` and optional `warnings`) so out-of-scope `src/ui/` and `tests/ui/` continue typechecking until T6a/T6b; `buildGlobeViewModel` merges `world.warnings ?? []` into `GlobeViewModel.warnings`; all `tests/renderer/` files (including `tests/renderer/viewModel.test.ts` and every synthetic fixture) migrate completely off `WorldSnapshot` onto `ResolvedWorld` from `@/engine` and `@tests/helpers/loadDiskDataset` + `resolveEffectiveWorld` (leaving zero `WorldSnapshot` references under `tests/renderer/`); `eslint.config.mjs` enforces a hard `no-restricted-imports` ban on `@/data` and `@/data/*` across `src/renderer/**` and `AGENTS.md` documents it; renderer tests pass at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
+- **Handoff:** Decoupled `src/renderer/{types,viewModel}.ts` from `@/data` (display-metadata types from `@/engine`, transitional `AirlineDisplayMeta`/`PreviewKpiBaseline`/`WorldSnapshot` exports retained for T6a/T6b, `world.warnings` propagated ahead of renderer warnings), added `@/data` ban to `RENDERER_PARENT_RESTRICTED_IMPORTS` in `eslint.config.mjs` + updated `AGENTS.md`, and migrated all `tests/renderer/` suites off `@/data` and `WorldSnapshot` onto `ResolvedWorld` and `resolveDiskWorld(0)`. Verifier (Gemini Neon) converged with `0 BLOCKERS | 1 NIT` after adding frozen `world.warnings` and end-to-end orphan-delta warning propagation tests (39/39 files, 446/446 tests passing; `viewModel.ts` at 97.76% lines / 91.47% branches).
 
 ## T6a: Async App Bootstrap, Persistence Wiring & UI Migration
 

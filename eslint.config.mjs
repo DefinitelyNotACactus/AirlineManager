@@ -110,6 +110,7 @@ const RENDERER_PARENT_RESTRICTED_IMPORTS = [
   RELATIVE_IMPORT_PATTERN,
   createLayerImportPattern('ui', 'src/renderer/ must not import from src/ui/.'),
   createLayerImportPattern('persistence', 'src/renderer/ must not import from src/persistence/.'),
+  createLayerImportPattern('data', 'src/renderer/ must not import from src/data/.'),
 ];
 
 const RENDERER_PURE_FILES = [
