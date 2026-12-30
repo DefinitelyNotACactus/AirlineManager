@@ -323,7 +323,7 @@ export function GlobeViewport(props: GlobeViewportProps): JSX.Element {
           hostElement = el;
         }}
         data-testid="globe-viewport"
-        class="h-full w-full touch-none"
+        class="h-full w-full touch-none [&>canvas]:block [&>canvas]:h-full [&>canvas]:w-full"
       />
 
       <Show when={hoverTooltip()}>

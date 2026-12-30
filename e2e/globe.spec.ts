@@ -90,13 +90,13 @@ for (const viewport of VIEWPORTS) {
     const canvas = page.locator('[data-testid="globe-viewport"] canvas');
     await expect(canvas).toBeVisible({ timeout: IDLE_TIMEOUT_MS });
 
-    const revenueValue = page.getByTestId('kpi-revenue').locator('.font-mono');
+    const revenueValue = page.getByTestId('kpi-revenue-value');
     await expect(revenueValue).toHaveText(NON_ZERO_CURRENCY_PATTERN);
 
-    const paxValue = page.getByTestId('kpi-pax').locator('.font-mono');
+    const paxValue = page.getByTestId('kpi-pax-value');
     await expect(paxValue).toHaveText(NON_ZERO_INTEGER_PATTERN);
 
-    const turnValue = page.getByTestId('kpi-turn').locator('.font-mono');
+    const turnValue = page.getByTestId('kpi-turn-value');
     await expect(turnValue).toHaveText('Dec 2026');
 
     for (const testId of PREVIEW_KPI_IDS) {
@@ -105,6 +105,8 @@ for (const viewport of VIEWPORTS) {
 
     await page.getByTestId('btn-next-turn').click();
     await expect(turnValue).toHaveText('Jan 2027');
+    await expect(revenueValue).toHaveText(NON_ZERO_CURRENCY_PATTERN);
+    await expect(paxValue).toHaveText(NON_ZERO_INTEGER_PATTERN);
 
     const isMobile = viewport.width < 640;
     if (isMobile) {
@@ -139,6 +141,7 @@ for (const viewport of VIEWPORTS) {
     await page.getByTestId('btn-attribution').click();
     const attributionPopover = page.getByTestId('attribution-popover');
     await expect(attributionPopover).toBeVisible();
+    await expect(attributionPopover).toContainText('Natural Earth');
 
     await page.keyboard.press('Escape');
     await expect(attributionPopover).toBeHidden();
@@ -179,7 +182,10 @@ test('falls back cleanly to canvas2d when WebGL is unavailable', async ({ page, 
   await expect(page.getByTestId('render-engine-kind')).toHaveText('canvas2d', {
     timeout: IDLE_TIMEOUT_MS,
   });
-  await expect(page.getByTestId('status-banner')).toContainText(CANVAS2D_FALLBACK_MESSAGE);
+  const statusBanner = page.getByTestId('status-banner');
+  await expect(statusBanner).toContainText(CANVAS2D_FALLBACK_MESSAGE);
+  await page.getByRole('button', { name: 'Dismiss status message' }).click();
+  await expect(statusBanner).toBeHidden();
 
   const canvas = page.locator('[data-testid="globe-viewport"] canvas');
   await expect(canvas).toBeVisible();
@@ -215,10 +221,23 @@ test('falls back cleanly to canvas2d when WebGL is unavailable', async ({ page, 
     await expect(renderState).toHaveText('Idle · 0 fps');
   }
 
-  const turnValue = page.getByTestId('kpi-turn').locator('.font-mono');
+  const turnValue = page.getByTestId('kpi-turn-value');
   await expect(turnValue).toHaveText('Dec 2026');
   await page.getByTestId('btn-next-turn').click();
   await expect(turnValue).toHaveText('Jan 2027');
+
+  await page.setViewportSize({ width: 375, height: 667 });
+  await expect(canvas).toBeVisible();
+  const mobileHostBox = await page.getByTestId('globe-viewport').boundingBox();
+  const mobileCanvasBox = await canvas.boundingBox();
+  expect(mobileHostBox).not.toBeNull();
+  expect(mobileCanvasBox).not.toBeNull();
+  expect(mobileCanvasBox?.width ?? 0).toBeGreaterThan(0);
+  expect(mobileCanvasBox?.height ?? 0).toBeGreaterThan(0);
+  const noHorizontalOverflow = await page.evaluate<boolean>(
+    'document.documentElement.scrollWidth <= window.innerWidth',
+  );
+  expect(noHorizontalOverflow).toBe(true);
 
   assertCleanDiagnostics(diagnostics);
 });
@@ -242,11 +261,18 @@ test('settles render loop to idle 0 fps after mount and camera focus presets', a
   });
   await expect(renderState).toHaveText('Idle · 0 fps');
 
+  const canvas = page.locator('[data-testid="globe-viewport"] canvas');
+  await expect(canvas).toBeVisible();
+  const beforeFocus = await canvas.screenshot();
+
   await page.getByTestId('btn-focus-brazil').click();
   await expect(renderState).toHaveAttribute('data-render-state', 'idle', {
     timeout: IDLE_TIMEOUT_MS,
   });
   await expect(renderState).toHaveText('Idle · 0 fps');
+
+  const afterBrazilFocus = await canvas.screenshot();
+  expect(Buffer.compare(beforeFocus, afterBrazilFocus)).not.toBe(0);
 
   await page.getByTestId('btn-focus-global').click();
   await expect(renderState).toHaveAttribute('data-render-state', 'idle', {
@@ -255,4 +281,42 @@ test('settles render loop to idle 0 fps after mount and camera focus presets', a
   await expect(renderState).toHaveText('Idle · 0 fps');
 
   assertCleanDiagnostics(diagnostics);
+});
+
+test('centers globe canvas identically inside host at 2x Retina deviceScaleFactor', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 2,
+  });
+  try {
+    const page = await context.newPage();
+    const diagnostics = attachDiagnostics(page, baseURL);
+
+    await page.goto('/AirlineManager/', { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('render-engine-kind')).toHaveText(/^(webgl|canvas2d)$/, {
+      timeout: IDLE_TIMEOUT_MS,
+    });
+
+    const host = page.getByTestId('globe-viewport');
+    const canvas = host.locator('canvas');
+    await expect(canvas).toBeVisible({ timeout: IDLE_TIMEOUT_MS });
+
+    const hostBox = await host.boundingBox();
+    const canvasBox = await canvas.boundingBox();
+    expect(hostBox).not.toBeNull();
+    expect(canvasBox).not.toBeNull();
+    if (hostBox !== null && canvasBox !== null) {
+      expect(Math.abs(canvasBox.x - hostBox.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(canvasBox.y - hostBox.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(canvasBox.width - hostBox.width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(canvasBox.height - hostBox.height)).toBeLessThanOrEqual(1);
+    }
+
+    assertCleanDiagnostics(diagnostics);
+  } finally {
+    await context.close();
+  }
 });

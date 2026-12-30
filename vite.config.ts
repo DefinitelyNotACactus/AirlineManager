@@ -73,4 +73,24 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(readAppVersion()),
     __GIT_SHA__: JSON.stringify(resolveGitSha()),
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'three-core',
+              test: /node_modules[\\/].*three[\\/]build[\\/]three\.core/,
+              priority: 20,
+            },
+            {
+              name: 'three',
+              test: /node_modules[\\/]three[\\/]/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
+  },
 });

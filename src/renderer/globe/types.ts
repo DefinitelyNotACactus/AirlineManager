@@ -28,6 +28,7 @@ export interface GlobeOverlay extends Disposable {
   readonly descriptor: OverlayDescriptor;
   mount(ctx: GlobeOverlayContext): void;
   update(vm: GlobeViewModel, state: GlobeRenderState, ctx: GlobeOverlayContext): void;
+  onResize?(ctx: GlobeOverlayContext): void;
   setVisible(visible: boolean): void;
 }
 
@@ -46,6 +47,7 @@ export interface GlobeSceneOptions {
   readonly initialCamera?: CameraState;
   readonly terrainSource?: TerrainSource;
   readonly extraOverlays?: readonly GlobeOverlay[];
+  readonly overrideOverlays?: readonly GlobeOverlay[];
   readonly includeDefaultOverlays?: boolean;
   readonly reducedMotion?: boolean;
 }

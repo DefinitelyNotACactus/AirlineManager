@@ -547,4 +547,103 @@ describe('createRenderRuntime', () => {
       vi.stubGlobal('ResizeObserver', originalResizeObserver);
     }
   });
+
+  it('styles an owned canvas to fill its host cleanly at Retina DPR without mutating a caller-provided canvas', () => {
+    const originalDpr = window.devicePixelRatio;
+    Object.defineProperty(window, 'devicePixelRatio', {
+      configurable: true,
+      value: 2,
+    });
+
+    const originalCreateElement = document.createElement.bind(document);
+    const createElementSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
+      const element = originalCreateElement(tagName);
+      if (element instanceof HTMLCanvasElement) {
+        Object.defineProperty(element, 'getContext', {
+          configurable: true,
+          value: (contextId: string) => (contextId === 'webgl2' ? {} : null),
+        });
+      }
+      return element;
+    });
+
+    try {
+      const ownedRendererInstances: {
+        domElement: HTMLCanvasElement;
+        setPixelRatio: ReturnType<typeof vi.fn>;
+        setSize: ReturnType<typeof vi.fn>;
+      }[] = [];
+      const raf = createFakeRaf();
+      const ownedResult = createRenderRuntime({
+        qualityTier: 'high',
+        rendererFactory: (params) => {
+          const setPixelRatio = vi.fn();
+          const setSize = vi.fn();
+          ownedRendererInstances.push({ domElement: params.canvas, setPixelRatio, setSize });
+          return {
+            domElement: params.canvas,
+            setPixelRatio,
+            setSize,
+            render: vi.fn(),
+            dispose: vi.fn(),
+          };
+        },
+        requestAnimationFrame: raf.requestAnimationFrame,
+        cancelAnimationFrame: raf.cancelAnimationFrame,
+        now: () => 0,
+      });
+
+      expect(ownedResult.ok).toBe(true);
+      if (ownedResult.ok) {
+        const ownedRenderer = ownedRendererInstances[0];
+        expect(ownedRenderer).toBeDefined();
+        expect(ownedRenderer?.domElement.style.width).toBe('100%');
+        expect(ownedRenderer?.domElement.style.height).toBe('100%');
+        expect(ownedRenderer?.domElement.style.display).toBe('block');
+        expect(ownedRenderer?.domElement.style.touchAction).toBe('none');
+
+        const host = document.createElement('div');
+        vi.spyOn(host, 'getBoundingClientRect').mockReturnValue({
+          width: 800,
+          height: 600,
+          top: 0,
+          left: 0,
+          bottom: 600,
+          right: 800,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        });
+        ownedResult.runtime.attachScene(createMockScene('retina'), host);
+        expect(ownedRenderer?.setPixelRatio).toHaveBeenLastCalledWith(2);
+        expect(ownedRenderer?.setSize).toHaveBeenLastCalledWith(800, 600, false);
+        ownedResult.runtime.dispose();
+      }
+
+      const providedCanvas = createMockWebGLCanvas(true);
+      const providedResult = createRenderRuntime({
+        canvas: providedCanvas,
+        qualityTier: 'high',
+        rendererFactory: createMockRenderer,
+        requestAnimationFrame: raf.requestAnimationFrame,
+        cancelAnimationFrame: raf.cancelAnimationFrame,
+        now: () => 0,
+      });
+
+      expect(providedResult.ok).toBe(true);
+      expect(providedCanvas.style.width).toBe('');
+      expect(providedCanvas.style.height).toBe('');
+      expect(providedCanvas.style.display).toBe('');
+      expect(providedCanvas.style.touchAction).toBe('');
+      if (providedResult.ok) {
+        providedResult.runtime.dispose();
+      }
+    } finally {
+      createElementSpy.mockRestore();
+      Object.defineProperty(window, 'devicePixelRatio', {
+        configurable: true,
+        value: originalDpr,
+      });
+    }
+  });
 });

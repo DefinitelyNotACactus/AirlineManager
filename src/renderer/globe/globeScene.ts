@@ -107,29 +107,35 @@ function getPinchDistance(pointers: ReadonlyMap<number, ActivePointer>): number 
 
 export function createGlobeScene(options: GlobeSceneOptions = {}): GlobeSceneView {
   const registry = createOverlayRegistry();
-  const extraIds = new Set((options.extraOverlays ?? []).map((overlay) => overlay.descriptor.id));
+  const overrideMap = new Map<string, GlobeOverlay>();
+  for (const overlay of options.overrideOverlays ?? []) {
+    const id = overlay.descriptor.id;
+    if (overrideMap.has(id)) {
+      throw new Error(`Override overlay "${id}" is already specified.`);
+    }
+    overrideMap.set(id, overlay);
+  }
+  const registerBuiltIn = (id: string, create: () => GlobeOverlay): void => {
+    const replacement = overrideMap.get(id);
+    if (replacement !== undefined) {
+      overrideMap.delete(id);
+      registry.register(replacement);
+      return;
+    }
+    registry.register(create());
+  };
   if (options.includeDefaultOverlays !== false) {
-    if (!extraIds.has('terrain')) {
-      registry.register(createTerrainOverlay(options.terrainSource));
-    }
-    if (!extraIds.has('borders')) {
-      registry.register(createBordersOverlay());
-    }
-    if (!extraIds.has('catchments')) {
-      registry.register(createCatchmentsOverlay());
-    }
-    if (!extraIds.has('odDemand')) {
-      registry.register(createOdDemandOverlay());
-    }
-    if (!extraIds.has('routes')) {
-      registry.register(createRoutesOverlay());
-    }
-    if (!extraIds.has('airports')) {
-      registry.register(createAirportsOverlay());
-    }
-    if (!extraIds.has('atmosphere')) {
-      registry.register(createAtmosphereOverlay());
-    }
+    registerBuiltIn('terrain', () => createTerrainOverlay(options.terrainSource));
+    registerBuiltIn('borders', () => createBordersOverlay());
+    registerBuiltIn('catchments', () => createCatchmentsOverlay());
+    registerBuiltIn('odDemand', () => createOdDemandOverlay());
+    registerBuiltIn('routes', () => createRoutesOverlay());
+    registerBuiltIn('airports', () => createAirportsOverlay());
+    registerBuiltIn('atmosphere', () => createAtmosphereOverlay());
+  }
+  if (overrideMap.size > 0) {
+    const unusedIds = Array.from(overrideMap.keys()).join(', ');
+    throw new Error(`Override overlay id(s) did not match any built-in overlay: ${unusedIds}.`);
   }
   if (options.extraOverlays !== undefined) {
     for (const overlay of options.extraOverlays) {
@@ -585,8 +591,8 @@ export function createGlobeScene(options: GlobeSceneOptions = {}): GlobeSceneVie
       }
       threeCamera.aspect = Math.max(1, width) / Math.max(1, height);
       threeCamera.updateProjectionMatrix();
-      if (overlayCtx !== null && currentVm !== null) {
-        registry.updateAll(currentVm, currentState, overlayCtx);
+      if (overlayCtx !== null) {
+        registry.notifyResize(overlayCtx);
       }
       mountCtx?.scheduler.invalidate();
     },

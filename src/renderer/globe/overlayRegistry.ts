@@ -13,6 +13,7 @@ export interface OverlayRegistry {
   getVisibility(): OverlayVisibility;
   mountAll(ctx: GlobeOverlayContext): void;
   updateAll(vm: GlobeViewModel | null, state: GlobeRenderState, ctx: GlobeOverlayContext): void;
+  notifyResize(ctx: GlobeOverlayContext): void;
   setVisible(id: string, visible: boolean): boolean;
   disposeAll(): void;
 }
@@ -133,6 +134,15 @@ export function createOverlayRegistry(): OverlayRegistry {
       for (const entry of registrationOrder) {
         if (entry.mounted) {
           entry.overlay.update(vm, mergedState, ctx);
+        }
+      }
+    },
+
+    notifyResize(ctx: GlobeOverlayContext): void {
+      currentCtx = ctx;
+      for (const entry of registrationOrder) {
+        if (entry.mounted) {
+          entry.overlay.onResize?.(ctx);
         }
       }
     },
