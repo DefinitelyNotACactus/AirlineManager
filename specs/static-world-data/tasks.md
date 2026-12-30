@@ -20,10 +20,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T3a: Pure Tabular Codecs, Dataset Parser & Data ESLint/Vitest Gates
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/data/tabular.ts`, `src/data/codecs.ts`, `src/data/parseDataset.ts`, `eslint.config.mjs`, `vitest.config.ts`, `AGENTS.md`, `tests/data/`.
 - **Covers:** R1, R3, AC1, AC2
 - **Done When:** `src/data/tabular.ts` (`encodeTable`, `decodeTable` with reordered-column support and unknown/prototype-key rejection), `src/data/codecs.ts` (Zod schemas for all R2 tables/singletons, `#RRGGBB` <-> numeric hex conversion, PK uniqueness, `CABIN_RANK` ordering on `FlightEdge.cabins`, R4 timeline matrix validation, `closedYear >= openedYear`, cross-table referential integrity), and `src/data/parseDataset.ts` (`parseWorldDataset` enforcing `scenarioId` presence and `startYear >= baseYear`) are implemented with zero `as` casts; `eslint.config.mjs` allows value imports from `@/engine` in `src/data/` while enforcing `globals: {}` on `src/data/{tabular,codecs,parseDataset}.ts`; `vitest.config.ts` enforces `>= 90%` per-file lines/branches on `src/data/{tabular,codecs,parseDataset}.ts`; `AGENTS.md` reflects the updated `src/data/` contract; round-trip, reordered-column, and adversarial malformed-input tests pass with `pnpm run verify:fast` green.
+- **Handoff:** Implemented `src/data/tabular.ts` (`TABULAR_SCHEMA_VERSION`, `TabularFile`, `DataResult`, `encodeTable`, `decodeTable`), `src/data/codecs.ts` (`DatasetManifest`, `RawDatasetFiles`, `LoadedWorldDataset`, `decodeManifest`, `decodeWorldSeed`, `decodeScenarioSeed`, `encodeWorldSeed`, `encodeScenarioSeed`), and `src/data/parseDataset.ts` (`parseWorldDataset`), plus updated `eslint.config.mjs`, `vitest.config.ts` (`>= 90%` per-file coverage), and `AGENTS.md`. Verifier (Gemini Neon) caught 2 Zod v4 non-plain/prototype-inheritance blockers in Round 1; fixed with `isPlainRecord` / `plainStrictObject` guards and `?`/`#` path rejection, converging with `0 BLOCKERS` in Round 2 (94.6–98.3% coverage, 37/37 files, 401/401 tests passing).
 
 ## T3b: Async Static Dataset Fetch Loader & `src/data/` Barrel
 

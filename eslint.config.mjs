@@ -291,13 +291,6 @@ export default defineConfig([
               'src/data/ must not import from src/persistence/.',
             ),
             createLayerImportPattern('renderer', 'src/data/ must not import from src/renderer/.'),
-            {
-              ...createLayerImportPattern(
-                'engine',
-                'src/data/ may import types only from src/engine/.',
-              ),
-              allowTypeImports: true,
-            },
             createPackageImportPattern('three', 'src/data/ must not import from three.'),
             createPackageImportPattern('solid-js', 'src/data/ must not import from solid-js.'),
             createPackageImportPattern(
