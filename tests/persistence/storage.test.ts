@@ -161,7 +161,7 @@ describe('serializeSave and deserializeSave', () => {
     }
   });
 
-  it('upgrades valid v1 JSON saves losslessly to v2 on deserializeSave', () => {
+  it('rejects v1 JSON saves with a calm message on deserializeSave', () => {
     const v1Json = JSON.stringify({
       schemaVersion: 1,
       state: { seed: 42, rngState: 99, turn: 12 },
@@ -169,15 +169,8 @@ describe('serializeSave and deserializeSave', () => {
 
     const restored = deserializeSave(v1Json);
     expect(restored).toEqual({
-      ok: true,
-      state: {
-        seed: 42,
-        rngState: 99,
-        turn: 12,
-        datasetVersion: DEFAULT_DATASET_VERSION,
-        scenarioId: DEFAULT_SCENARIO_ID,
-        worldDelta: createEmptyWorldDelta(),
-      },
+      ok: false,
+      message: 'This save file uses an older format that cannot be upgraded.',
     });
   });
 
@@ -211,8 +204,6 @@ describe('serializeSave and deserializeSave', () => {
       { schemaVersion: 2, state: { ...baseState, rngState: MAX_UINT32 + 1 } },
       { schemaVersion: 2, state: { ...baseState, extra: 1 } },
       { schemaVersion: 2, extra: true, state: baseState },
-      { schemaVersion: 1, state: { seed: 0, rngState: 0, turn: 0, extra: 1 } },
-      { schemaVersion: 1, extra: true, state: { seed: 0, rngState: 0, turn: 0 } },
     ];
 
     for (const payload of invalidPayloads) {
