@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const CANVAS2D_FALLBACK_MESSAGE = '3D WebGL is unavailable on this device. Running in 2D map mode.';
+const BUILD_STAMP_PATTERN = /^Build v\d+\.\d+\.\d+ · ([0-9a-f]{7}|dev)$/;
+const DATA_JSON_PREFIX = '/AirlineManager/data/';
+const MANIFEST_PATH = '/AirlineManager/data/manifest.json';
+const EXPECTED_MIN_DATA_JSON_FILES = 11;
+const WORLD_LOAD_ERROR_MESSAGE = 'Unable to load world data. Please try again.';
+const WORLD_UNAVAILABLE_MESSAGE = 'World data is currently unavailable.';
 const PREVIEW_KPI_IDS = ['kpi-cash', 'kpi-profit-loss', 'kpi-debt', 'kpi-cargo'] as const;
 const VIEWPORTS = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -17,6 +23,7 @@ interface PageDiagnostics {
   readonly failedRequests: string[];
   readonly errorResponses: string[];
   readonly thirdPartyRequests: string[];
+  readonly dataJsonPaths: string[];
 }
 
 function isAllowedRequestUrl(rawUrl: string, expectedOrigin: string): boolean {
@@ -31,15 +38,36 @@ function isAllowedRequestUrl(rawUrl: string, expectedOrigin: string): boolean {
   }
 }
 
-function attachDiagnostics(page: Page, baseURL: string | undefined): PageDiagnostics {
-  const expectedOrigin = new URL(baseURL ?? 'http://127.0.0.1:4173/AirlineManager/').origin;
-  const diagnostics: PageDiagnostics = {
+function getDataJsonPathname(rawUrl: string, expectedOrigin: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (
+      parsed.origin === expectedOrigin &&
+      parsed.pathname.startsWith(DATA_JSON_PREFIX) &&
+      parsed.pathname.endsWith('.json')
+    ) {
+      return parsed.pathname;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function createEmptyDiagnostics(): PageDiagnostics {
+  return {
     consoleErrors: [],
     pageErrors: [],
     failedRequests: [],
     errorResponses: [],
     thirdPartyRequests: [],
+    dataJsonPaths: [],
   };
+}
+
+function attachDiagnostics(page: Page, baseURL: string | undefined): PageDiagnostics {
+  const expectedOrigin = new URL(baseURL ?? 'http://127.0.0.1:4173/AirlineManager/').origin;
+  const diagnostics = createEmptyDiagnostics();
 
   page.on('console', (message) => {
     if (message.type() === 'error') {
@@ -57,6 +85,13 @@ function attachDiagnostics(page: Page, baseURL: string | undefined): PageDiagnos
   page.on('response', (response) => {
     if (response.status() >= 400) {
       diagnostics.errorResponses.push(`${response.status()} ${response.url()}`);
+      return;
+    }
+    if (response.status() === 200) {
+      const dataPath = getDataJsonPathname(response.url(), expectedOrigin);
+      if (dataPath !== null) {
+        diagnostics.dataJsonPaths.push(dataPath);
+      }
     }
   });
   page.on('request', (request) => {
@@ -67,6 +102,13 @@ function attachDiagnostics(page: Page, baseURL: string | undefined): PageDiagnos
   });
 
   return diagnostics;
+}
+
+function assertDataAssetsHydrated(diagnostics: PageDiagnostics): void {
+  expect(diagnostics.dataJsonPaths).toContain(MANIFEST_PATH);
+  expect(new Set(diagnostics.dataJsonPaths).size).toBeGreaterThanOrEqual(
+    EXPECTED_MIN_DATA_JSON_FILES,
+  );
 }
 
 function assertCleanDiagnostics(diagnostics: PageDiagnostics): void {
@@ -89,6 +131,7 @@ for (const viewport of VIEWPORTS) {
 
     const canvas = page.locator('[data-testid="globe-viewport"] canvas');
     await expect(canvas).toBeVisible({ timeout: IDLE_TIMEOUT_MS });
+    assertDataAssetsHydrated(diagnostics);
 
     const revenueValue = page.getByTestId('kpi-revenue-value');
     await expect(revenueValue).toHaveText(NON_ZERO_CURRENCY_PATTERN);
@@ -319,4 +362,108 @@ test('centers globe canvas identically inside host at 2x Retina deviceScaleFacto
   } finally {
     await context.close();
   }
+});
+
+test('recovers cleanly after simulated manifest load failure', async ({ page, baseURL }) => {
+  const expectedOrigin = new URL(baseURL ?? 'http://127.0.0.1:4173/AirlineManager/').origin;
+  const manifestUrl = `${expectedOrigin}${MANIFEST_PATH}`;
+  const preRetry = createEmptyDiagnostics();
+  const postRetry = createEmptyDiagnostics();
+  let phase: 'pre-retry' | 'post-retry' = 'pre-retry';
+  let injectedManifest500Count = 0;
+
+  const activeDiagnostics = (): PageDiagnostics => (phase === 'pre-retry' ? preRetry : postRetry);
+
+  page.on('console', (message) => {
+    if (message.type() !== 'error') {
+      return;
+    }
+    const text = message.text();
+    const locationUrl = message.location().url;
+    const isInjectedManifestError =
+      phase === 'pre-retry' && locationUrl === manifestUrl && /status of 500/i.test(text);
+    if (isInjectedManifestError) {
+      return;
+    }
+    activeDiagnostics().consoleErrors.push(text);
+  });
+  page.on('pageerror', (error) => {
+    activeDiagnostics().pageErrors.push(error.message);
+  });
+  page.on('requestfailed', (request) => {
+    activeDiagnostics().failedRequests.push(
+      `${request.url()} (${request.failure()?.errorText ?? 'unknown'})`,
+    );
+  });
+  page.on('response', (response) => {
+    if (response.status() >= 400) {
+      if (phase === 'pre-retry' && response.status() === 500 && response.url() === manifestUrl) {
+        injectedManifest500Count += 1;
+        return;
+      }
+      activeDiagnostics().errorResponses.push(`${response.status()} ${response.url()}`);
+      return;
+    }
+    if (response.status() === 200) {
+      const dataPath = getDataJsonPathname(response.url(), expectedOrigin);
+      if (dataPath !== null) {
+        activeDiagnostics().dataJsonPaths.push(dataPath);
+      }
+    }
+  });
+  page.on('request', (request) => {
+    const requestUrl = request.url();
+    if (!isAllowedRequestUrl(requestUrl, expectedOrigin)) {
+      activeDiagnostics().thirdPartyRequests.push(requestUrl);
+    }
+  });
+
+  await page.route('**/data/manifest.json', async (route) => {
+    await route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: '{}',
+    });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/AirlineManager/', { waitUntil: 'networkidle' });
+
+  const heading = page.getByRole('heading', { level: 1, name: 'AirlineManager', exact: true });
+  await expect(heading).toBeVisible();
+
+  const footer = page.locator('footer');
+  await expect(footer).toBeVisible();
+  await expect(footer).toHaveText(BUILD_STAMP_PATTERN);
+
+  const statusBanner = page.getByTestId('status-banner');
+  await expect(statusBanner).toBeVisible();
+  await expect(statusBanner).toContainText(WORLD_LOAD_ERROR_MESSAGE);
+
+  await expect(page.locator('main')).toContainText(WORLD_UNAVAILABLE_MESSAGE);
+
+  const retryButton = page.getByTestId('btn-retry-world-load');
+  await expect(retryButton).toHaveCount(1);
+  await expect(retryButton).toBeVisible();
+
+  expect(injectedManifest500Count).toBe(1);
+  expect(preRetry.dataJsonPaths).toEqual([]);
+  assertCleanDiagnostics(preRetry);
+
+  await page.unroute('**/data/manifest.json');
+  phase = 'post-retry';
+  await retryButton.click();
+
+  const canvas = page.locator('[data-testid="globe-viewport"] canvas');
+  await expect(canvas).toBeVisible({ timeout: IDLE_TIMEOUT_MS });
+  await expect(heading).toBeVisible();
+  await expect(footer).toBeVisible();
+  await expect(footer).toHaveText(BUILD_STAMP_PATTERN);
+  await expect(page.getByTestId('kpi-revenue-value')).toHaveText(NON_ZERO_CURRENCY_PATTERN);
+  await expect(page.getByTestId('kpi-pax-value')).toHaveText(NON_ZERO_INTEGER_PATTERN);
+  await expect(page.getByTestId('kpi-turn-value')).toHaveText('Dec 2026');
+  await expect(retryButton).toBeHidden();
+
+  assertDataAssetsHydrated(postRetry);
+  assertCleanDiagnostics(postRetry);
 });

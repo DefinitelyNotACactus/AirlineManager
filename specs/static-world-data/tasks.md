@@ -68,7 +68,8 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T7: Three-Gate Bundle/Data Integrity Check & Playwright E2E Verification
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `scripts/check-bundle-size.mjs`, `e2e/landing.spec.ts`, `e2e/globe.spec.ts`.
 - **Covers:** R7, AC6, AC7
 - **Done When:** `scripts/check-bundle-size.mjs` validates `dist/data/manifest.json` required fields, uses a dedicated strict relative-path validator (rejecting leading `/`, `./`, `..`, backslashes, URI schemes, and escapes outside `dist/data/`) to verify every referenced world/scenario file exists and parses as JSON, and enforces `MAX_DATA_ASSETS_GZIP_BYTES = 65_536` (`64 KiB` gzipped) alongside Entry Shell (`150 KiB`) and Lazy Renderer Chunks (`260 KiB`); `e2e/landing.spec.ts` and `e2e/globe.spec.ts` verify static JSON hydration from `/AirlineManager/data/` with `0` external requests and `0` console/page/HTTP errors, plus failed-manifest retry recovery via `btn-retry-world-load` preserving `<h1>AirlineManager</h1>` and the exclusive `<footer>` build stamp; full `pnpm run verify` exits `0`.
+- **Handoff:** Extended `scripts/check-bundle-size.mjs` with the independent Static Data Assets gate (`MAX_DATA_ASSETS_GZIP_BYTES = 65_536`, strict `manifest.json` schema validation, `validateAssetMap`, `resolveStrictDataAssetPath` rejecting non-`.json`/escapes/case-insensitive `data/`/percent-encoding/`:`/`\0`, and `lstatSync`/`realpathSync` symlink containment) reporting `11 JSON (9853 B / 9.62 KiB of 64.00 KiB gzipped)`. Updated `e2e/landing.spec.ts` and `e2e/globe.spec.ts` to assert same-origin `/AirlineManager/data/*.json` HTTP 200 hydration and failed-manifest HTTP 500 retry recovery (`8/8` Playwright tests passing). Verifier (Gemini Neon) caught symlink escape and non-`.json` bypass blockers in Round 1; fixed and converged with `0 BLOCKERS | 0 NITS` in Round 2.
