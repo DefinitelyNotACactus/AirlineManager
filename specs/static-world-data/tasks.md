@@ -12,10 +12,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T2: `SimulationState` World Ownership & Persistence v2 Migration
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/engine/state.ts`, `src/engine/turn.ts`, `src/engine/index.ts`, `src/persistence/schema.ts`, `src/persistence/migrations.ts`, `src/persistence/storage.ts`, `src/persistence/index.ts`, `tests/engine/`, `tests/persistence/`.
 - **Covers:** R5, AC5
 - **Done When:** `SimulationState` owns `datasetVersion`, `scenarioId`, and `worldDelta` (keeping 0-based `turn: 0`); `createInitialState(seed, options?)` defaults to `DEFAULT_DATASET_VERSION`, `DEFAULT_SCENARIO_ID`, and `createEmptyWorldDelta()` while `advanceTurn` preserves them and immutably prunes `TimedWorldModifier` entries with `expiresTurn < nextTurn`; `src/persistence/schema.ts` bumps `CURRENT_SCHEMA_VERSION` to `2` with `MAX_DELTA_ENTRIES_PER_MAP`, `MAX_TIMED_MODIFIERS`, and strict `campaignWorldDeltaSchema`; `src/persistence/migrations.ts` validates incoming v1 payloads against strict `saveEnvelopeV1Schema` and upgrades them losslessly to v2; unit and adversarial persistence tests verify round-trip, v1 migration, modifier pruning, and malformed/oversized delta rejection at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
+- **Handoff:** Extended `SimulationState` (`CreateInitialStateOptions`, `datasetVersion`, `scenarioId`, `worldDelta`) and `advanceTurn` (immutable pruning of `expiresTurn < nextTurn`) in `src/engine/{state,turn,index}.ts`; bumped `CURRENT_SCHEMA_VERSION = 2` with `MAX_DELTA_ENTRIES_PER_MAP`, `MAX_TIMED_MODIFIERS`, `campaignWorldDeltaSchema`, `simulationStateV1Schema`, `saveEnvelopeV1Schema`, and `migrateV1ToV2` in `src/persistence/{schema,migrations,index}.ts`. Verifier (Gemini Neon) converged with `0 BLOCKERS` after adding `__proto__`, null-prototype, and full 13-branch modifier matrix tests (100% engine coverage, all engine/persistence tests passing).
 
 ## T3a: Pure Tabular Codecs, Dataset Parser & Data ESLint/Vitest Gates
 

@@ -1,11 +1,33 @@
-import { CURRENT_SCHEMA_VERSION } from '@/persistence/schema';
+import { DEFAULT_DATASET_VERSION, DEFAULT_SCENARIO_ID, createEmptyWorldDelta } from '@/engine';
+import { CURRENT_SCHEMA_VERSION, saveEnvelopeV1Schema } from '@/persistence/schema';
 import type { PersistenceResult } from '@/persistence/schema';
 
 export type MigrationStep = (envelope: Record<string, unknown>) => unknown;
 
 export type MigrationRegistry = Readonly<Record<number, MigrationStep>>;
 
-export const productionMigrations: MigrationRegistry = {};
+export function migrateV1ToV2(envelope: Record<string, unknown>): unknown {
+  const parsed = saveEnvelopeV1Schema.safeParse(envelope);
+  if (!parsed.success) {
+    throw new Error('Invalid version 1 save envelope.');
+  }
+
+  return {
+    schemaVersion: 2,
+    state: {
+      seed: parsed.data.state.seed,
+      rngState: parsed.data.state.rngState,
+      turn: parsed.data.state.turn,
+      datasetVersion: DEFAULT_DATASET_VERSION,
+      scenarioId: DEFAULT_SCENARIO_ID,
+      worldDelta: createEmptyWorldDelta(),
+    },
+  };
+}
+
+export const productionMigrations: MigrationRegistry = {
+  1: migrateV1ToV2,
+};
 
 const MESSAGE_INVALID_TARGET = 'Unable to upgrade this save file to the requested format.';
 const MESSAGE_UNRECOGNIZED_FORMAT = 'This save file is not in a recognized format.';
