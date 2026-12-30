@@ -187,6 +187,12 @@ export default defineConfig([
     },
   },
   {
+    files: ['tests/helpers/**/*.{ts,tsx}'],
+    languageOptions: {
+      globals: globals.node,
+    },
+  },
+  {
     files: ['**/*.tsx', 'src/ui/**/*.{ts,tsx}', 'tests/ui/**/*.{ts,tsx}'],
     ...solidTypescript,
   },

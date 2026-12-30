@@ -36,10 +36,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T4: Static Tabular World & Default Scenario JSON Assets, `@tests/*` Config & Parity Proof
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `public/data/`, `tsconfig.json`, `tsconfig.app.json`, `tsconfig.test.json`, `vitest.config.ts`, `eslint.config.mjs`, `tests/helpers/loadDiskDataset.ts`, `tests/data/worldDatasetParity.test.ts`.
 - **Covers:** R1, R2, AC3
 - **Done When:** All 11 static JSON files (`manifest.json`, `world/{regions,airports,bridges,affinities,timeline}.json`, `scenarios/default/{scenario,airlines,flight-edges,flight-cabins,brand-memories}.json`) are authored under `public/data/` sorted strictly via `compareUtf16` with normalized affinities, `Partial<EraConfig>`, initial `displayTier`/`landmassId`/`languageGroup`, and `attributions`; `tsconfig.test.json` (referenced from `tsconfig.json`, with `"composite": true`, `"references": [{ "path": "./tsconfig.app.json" }]`, `"include": ["tests", "src/globals.d.ts"]`, DOM/SolidJS options, `"types": ["node", "vite/client"]`, and `@tests/*`), `vitest.config.ts`, and `eslint.config.mjs` isolate `@tests/*` and Node test-helper globals cleanly without exposing `@types/node` to `src/`; `tests/helpers/loadDiskDataset.ts` loads and parses `public/data/**` via `parseWorldDataset`; `tests/data/worldDatasetParity.test.ts` proves canonical `DemandEngineInput` equivalence and bit-for-bit `DemandSnapshot` parity with `WORLD_SNAPSHOT` across 0-based turns `0`, `5`, and `11` (legacy turns `1`, `6`, `12`), and `pnpm run verify:fast` passes.
+- **Handoff:** Authored all 11 static JSON files under `public/data/` (`45,291 B` raw / `9.62 KiB` gzipped; 23 regions, 31 airports with verified real ICAO codes, 30 bridges, 11 canonical affinities, 0 timeline rows, 6 airlines, 112 edges, 358 cabins, 20 brand memories, 2 alliances, 3 attributions). Added `tsconfig.test.json` (no back-reference to `tsconfig.app.json` to avoid TS6310 under `tsc -b --noEmit`, while `tsconfig.app.json` keeps `src/` strictly isolated), `@tests/*` alias in `vitest.config.ts`, `globals.node` override for `tests/helpers/**` in `eslint.config.mjs`, `tests/helpers/loadDiskDataset.ts` (`loadDiskJson`, `loadDiskDataset`, `resolveDiskWorld`), and `tests/data/worldDatasetParity.test.ts`. Verifier (Gemini Neon) converged with `0 BLOCKERS | 2 NITS` after tightening parity checks to `toStrictEqual` and adding path-escape/forbidden-key tests (39/39 files, 444/444 tests passing).
 
 ## T5: Decouple `src/renderer/` From `src/data/` & Lock ESLint Boundary
 

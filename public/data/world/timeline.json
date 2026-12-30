@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "table": "timeline",
+  "columns": ["id", "year", "monthIndex", "targetType", "targetId", "field", "op", "value"],
+  "rows": []
+}
