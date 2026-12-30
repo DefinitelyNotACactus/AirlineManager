@@ -1,5 +1,5 @@
 import type { JSX } from 'solid-js';
-import type { PreviewKpiBaseline } from '@/renderer/types';
+import type { PreviewKpiBaseline } from '@/engine';
 import { formatCargoTons, formatCurrency, formatInteger, formatMillions } from '@/ui/formatters';
 import { PREVIEW_TOOLTIP } from '@/ui/hudCopy';
 

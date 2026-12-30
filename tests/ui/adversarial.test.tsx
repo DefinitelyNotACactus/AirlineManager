@@ -1,8 +1,16 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
 import type { JSX } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { advanceWorldMonth, WORLD_SNAPSHOT } from '@/data/worldSnapshot';
-import { resolveDemandTurn, type DemandEngineInput, type DemandEngineResult } from '@/engine';
+import type { DataResult, LoadedWorldDataset } from '@/data';
+import {
+  EMPTY_WORLD_DELTA,
+  createInitialState,
+  resolveDemandTurn,
+  resolveEffectiveWorld,
+  type DemandEngineInput,
+  type DemandEngineResult,
+} from '@/engine';
+import { SAVE_STORAGE_KEY, loadSave, serializeSave, type StorageLike } from '@/persistence';
 import type {
   CameraState,
   GlobeRenderState,
@@ -12,18 +20,26 @@ import type {
   SelectionEntity,
 } from '@/renderer/types';
 import { buildGlobeViewModel } from '@/renderer/viewModel';
-import { App } from '@/ui/App';
+import { App, DEFAULT_INITIAL_SEED } from '@/ui/App';
 import { AppErrorBoundary } from '@/ui/ErrorBoundary';
+import { StatusBanner } from '@/ui/StatusBanner';
 import { formatBuildStamp, getBuildStamp } from '@/ui/buildInfo';
-import { formatInteger } from '@/ui/formatters';
+import { formatInteger, formatMillions } from '@/ui/formatters';
 import {
   CANVAS2D_FALLBACK_MESSAGE,
   CHUNK_LOAD_ERROR_MESSAGE,
+  DATASET_VERSION_MISMATCH_MESSAGE,
   HIDDEN_BY_FILTERS_NOTICE,
+  SCENARIO_MISMATCH_MESSAGE,
   TURN_ERROR_MESSAGE,
+  WORLD_LOAD_ERROR_MESSAGE,
+  WORLD_UNAVAILABLE_MESSAGE,
 } from '@/ui/hudCopy';
+import { loadDiskDataset } from '@tests/helpers/loadDiskDataset';
 
 afterEach(cleanup);
+
+const DISK_DATASET = loadDiskDataset();
 
 const MINIMAL_OVERLAYS: readonly OverlayDescriptor[] = [
   { id: 'terrain', label: 'Terrain', order: 0, defaultVisible: true, toggleable: false },
@@ -34,6 +50,27 @@ function makeThrowingComponent(thrownValue: unknown): () => JSX.Element {
   return function ThrowingChild(): JSX.Element {
     throw thrownValue;
   };
+}
+
+function createMemoryStorage(initialEntries?: Readonly<Record<string, string>>): StorageLike {
+  const store = new Map<string, string>(
+    initialEntries !== undefined ? Object.entries(initialEntries) : [],
+  );
+  return {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => {
+      store.set(key, value);
+    },
+    removeItem: (key) => {
+      store.delete(key);
+    },
+  };
+}
+
+function createResolvedDiskLoader(
+  dataset: LoadedWorldDataset = DISK_DATASET,
+): () => Promise<DataResult<LoadedWorldDataset>> {
+  return () => Promise.resolve({ ok: true, value: dataset });
 }
 
 function createStubView(
@@ -124,6 +161,689 @@ function createDeferred<T>(): Deferred<T> {
   };
 }
 
+async function flushMicrotasks(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+describe('App adversarial dataset loading and cancellation checks', () => {
+  it('shows calm error shell with single retry button on ok: false dataset result and recovers on Retry', async () => {
+    const webgl = createStubView('webgl');
+    let attempt = 0;
+
+    render(() => (
+      <App
+        storage={createMemoryStorage()}
+        loadDataset={() => {
+          attempt += 1;
+          if (attempt === 1) {
+            return Promise.resolve({
+              ok: false,
+              message: 'ERR_INTERNAL_MANIFEST: /secret/path.json',
+            });
+          }
+          return Promise.resolve({ ok: true, value: DISK_DATASET });
+        }}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webgl.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('btn-retry-world-load')).toBeTruthy();
+    });
+
+    expect(screen.getAllByTestId('btn-retry-world-load')).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('AirlineManager');
+    expect(screen.getByRole('contentinfo').textContent.trim()).toBe(getBuildStamp());
+    expect(screen.getByTestId('status-banner').textContent).toContain(WORLD_LOAD_ERROR_MESSAGE);
+    expect(screen.getByTestId('status-banner').textContent).not.toContain('ERR_INTERNAL_MANIFEST');
+    expect(screen.getByRole('main').textContent).toContain(WORLD_UNAVAILABLE_MESSAGE);
+    expect(screen.queryByRole('button', { name: 'Dismiss status message' })).toBeNull();
+
+    fireEvent.click(screen.getByTestId('btn-retry-world-load'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Dec 2026');
+    });
+    expect(screen.queryByTestId('status-banner')).toBeNull();
+  });
+
+  it('catches rejected loadDataset promises without leaking raw error details', async () => {
+    const { container } = render(() => (
+      <App
+        storage={createMemoryStorage()}
+        loadDataset={() => Promise.reject(new Error('ERR_RAW_FETCH_FAILURE: socket reset'))}
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('btn-retry-world-load')).toBeTruthy();
+    });
+
+    expect(screen.getByTestId('status-banner').textContent).toContain(WORLD_LOAD_ERROR_MESSAGE);
+    expect(container.textContent).not.toContain('ERR_RAW_FETCH_FAILURE');
+    expect(container.textContent).not.toContain('socket reset');
+  });
+
+  it('issues a fresh AbortSignal on Retry after an initial rejection and recovers cleanly', async () => {
+    const first = createDeferred<DataResult<LoadedWorldDataset>>();
+    const second = createDeferred<DataResult<LoadedWorldDataset>>();
+    const signals: (AbortSignal | undefined)[] = [];
+    const webgl = createStubView('webgl');
+
+    let callCount = 0;
+    render(() => (
+      <App
+        storage={createMemoryStorage()}
+        loadDataset={(options) => {
+          signals.push(options?.signal);
+          callCount += 1;
+          return callCount === 1 ? first.promise : second.promise;
+        }}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webgl.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    expect(callCount).toBe(1);
+    expect(signals[0]?.aborted).toBe(false);
+
+    first.reject(new Error('network blip'));
+    await waitFor(() => {
+      expect(screen.getByTestId('btn-retry-world-load')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByTestId('btn-retry-world-load'));
+    expect(callCount).toBe(2);
+    expect(signals[1]).not.toBe(signals[0]);
+    expect(signals[1]?.aborted).toBe(false);
+
+    const freshDataset: LoadedWorldDataset = {
+      ...DISK_DATASET,
+      scenarioSeed: {
+        ...DISK_DATASET.scenarioSeed,
+        startYear: 2027,
+        startMonthIndex: 0,
+      },
+    };
+    second.resolve({ ok: true, value: freshDataset });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Jan 2027');
+    });
+  });
+
+  it('aborts in-flight dataset load on unmount and ignores late settlement', async () => {
+    const deferred = createDeferred<DataResult<LoadedWorldDataset>>();
+    let capturedSignal: AbortSignal | undefined;
+    const resolverSpy = vi.fn<(input: DemandEngineInput) => DemandEngineResult>(resolveDemandTurn);
+
+    const { unmount } = render(() => (
+      <App
+        storage={createMemoryStorage()}
+        turnResolver={resolverSpy}
+        loadDataset={(options) => {
+          capturedSignal = options?.signal;
+          return deferred.promise;
+        }}
+      />
+    ));
+
+    expect(capturedSignal?.aborted).toBe(false);
+    unmount();
+    expect(capturedSignal?.aborted).toBe(true);
+
+    deferred.resolve({ ok: true, value: DISK_DATASET });
+    await flushMicrotasks();
+
+    expect(resolverSpy).not.toHaveBeenCalled();
+  });
+
+  it('catches synchronous throws from loadDataset calmly and recovers on Retry', async () => {
+    const webgl = createStubView('webgl');
+    let attempt = 0;
+
+    const { container } = render(() => (
+      <App
+        storage={createMemoryStorage()}
+        loadDataset={() => {
+          attempt += 1;
+          if (attempt === 1) {
+            throw new Error('ERR_SYNC_LOADER_BOOM: internal stack detail');
+          }
+          return Promise.resolve({ ok: true, value: DISK_DATASET });
+        }}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webgl.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('btn-retry-world-load')).toBeTruthy();
+    });
+
+    expect(screen.getByTestId('status-banner').textContent).toContain(WORLD_LOAD_ERROR_MESSAGE);
+    expect(container.textContent).not.toContain('ERR_SYNC_LOADER_BOOM');
+    expect(container.textContent).not.toContain('internal stack detail');
+
+    fireEvent.click(screen.getByTestId('btn-retry-world-load'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Dec 2026');
+    });
+    expect(screen.queryByTestId('status-banner')).toBeNull();
+  });
+
+  it('ignores late loadDataset rejection after unmount without unhandled errors', async () => {
+    const deferred = createDeferred<DataResult<LoadedWorldDataset>>();
+    let capturedSignal: AbortSignal | undefined;
+
+    const { unmount } = render(() => (
+      <App
+        storage={createMemoryStorage()}
+        loadDataset={(options) => {
+          capturedSignal = options?.signal;
+          return deferred.promise;
+        }}
+      />
+    ));
+
+    expect(capturedSignal?.aborted).toBe(false);
+    unmount();
+    expect(capturedSignal?.aborted).toBe(true);
+
+    deferred.reject(new Error('late failure after unmount'));
+    await flushMicrotasks();
+    expect(screen.queryByTestId('status-banner')).toBeNull();
+  });
+});
+
+describe('App persistence lifecycle and banner precedence checks', () => {
+  it('resumes a matching save cleanly without showing a warning banner', async () => {
+    const savedState = {
+      ...createInitialState(DEFAULT_INITIAL_SEED, {
+        datasetVersion: DISK_DATASET.manifest.datasetVersion,
+        scenarioId: DISK_DATASET.scenarioSeed.id,
+      }),
+      turn: 2,
+    };
+    const storage = createMemoryStorage({ [SAVE_STORAGE_KEY]: serializeSave(savedState) });
+    const webgl = createStubView('webgl');
+
+    render(() => (
+      <App
+        storage={storage}
+        loadDataset={createResolvedDiskLoader()}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webgl.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Feb 2027');
+    });
+    expect(screen.queryByTestId('status-banner')).toBeNull();
+  });
+
+  it('resumes save on datasetVersion mismatch and shows a dismissible warning banner', async () => {
+    const savedState = {
+      ...createInitialState(DEFAULT_INITIAL_SEED, {
+        datasetVersion: 'old-dataset-version',
+        scenarioId: DISK_DATASET.scenarioSeed.id,
+      }),
+      turn: 3,
+    };
+    const storage = createMemoryStorage({ [SAVE_STORAGE_KEY]: serializeSave(savedState) });
+    const webgl = createStubView('webgl');
+
+    render(() => (
+      <App
+        storage={storage}
+        loadDataset={createResolvedDiskLoader()}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webgl.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Mar 2027');
+    });
+    expect(screen.getByTestId('status-banner').textContent).toContain(
+      DATASET_VERSION_MISMATCH_MESSAGE,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss status message' }));
+    expect(screen.queryByTestId('status-banner')).toBeNull();
+  });
+
+  it('starts a fresh campaign on scenarioId mismatch with a dismissible warning banner', async () => {
+    const savedState = {
+      ...createInitialState(DEFAULT_INITIAL_SEED, {
+        datasetVersion: DISK_DATASET.manifest.datasetVersion,
+        scenarioId: 'other-scenario',
+      }),
+      turn: 5,
+    };
+    const storage = createMemoryStorage({ [SAVE_STORAGE_KEY]: serializeSave(savedState) });
+    const webgl = createStubView('webgl');
+
+    render(() => (
+      <App
+        storage={storage}
+        loadDataset={createResolvedDiskLoader()}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webgl.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Dec 2026');
+    });
+    expect(screen.getByTestId('status-banner').textContent).toContain(SCENARIO_MISMATCH_MESSAGE);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss status message' }));
+    expect(screen.queryByTestId('status-banner')).toBeNull();
+  });
+
+  it('falls back to fresh campaign with a warning banner when storage contains corrupt JSON', async () => {
+    const storage = createMemoryStorage({ [SAVE_STORAGE_KEY]: '{not valid json' });
+    const webgl = createStubView('webgl');
+
+    render(() => (
+      <App
+        storage={storage}
+        loadDataset={createResolvedDiskLoader()}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webgl.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Dec 2026');
+    });
+    expect(screen.getByTestId('status-banner').getAttribute('role')).toBe('status');
+    expect(screen.getByTestId('status-banner').textContent).toContain('could not be read');
+  });
+
+  it('falls back to fresh campaign with a warning banner when storage getItem throws', async () => {
+    const brokenStorage: StorageLike = {
+      getItem: () => {
+        throw new Error('storage blocked');
+      },
+      setItem: () => undefined,
+      removeItem: () => undefined,
+    };
+    const webgl = createStubView('webgl');
+
+    render(() => (
+      <App
+        storage={brokenStorage}
+        loadDataset={createResolvedDiskLoader()}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webgl.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Dec 2026');
+    });
+    expect(screen.getByTestId('status-banner').textContent).toContain(
+      'Unable to load your saved game',
+    );
+  });
+
+  it('persists updated state on Next Turn and keeps the advanced turn if saveGame fails', async () => {
+    const storage = createMemoryStorage();
+    const webgl = createStubView('webgl');
+
+    render(() => (
+      <App
+        storage={storage}
+        initialSeed={42}
+        loadDataset={createResolvedDiskLoader()}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webgl.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('render-engine-kind').textContent).toBe('webgl');
+    });
+
+    fireEvent.click(screen.getByTestId('btn-next-turn'));
+    const loaded = loadSave(storage);
+    expect(loaded.ok).toBe(true);
+    if (loaded.ok && loaded.state !== null) {
+      expect(loaded.state.seed).toBe(42);
+      expect(loaded.state.turn).toBe(1);
+      expect(loaded.state.datasetVersion).toBe(DISK_DATASET.manifest.datasetVersion);
+      expect(loaded.state.scenarioId).toBe(DISK_DATASET.scenarioSeed.id);
+    }
+
+    cleanup();
+
+    const failingSaveStorage: StorageLike = {
+      getItem: () => null,
+      setItem: () => {
+        const quotaError = new Error('quota');
+        quotaError.name = 'QuotaExceededError';
+        throw quotaError;
+      },
+      removeItem: () => undefined,
+    };
+
+    render(() => (
+      <App
+        storage={failingSaveStorage}
+        loadDataset={createResolvedDiskLoader()}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webgl.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('render-engine-kind').textContent).toBe('webgl');
+    });
+
+    fireEvent.click(screen.getByTestId('btn-next-turn'));
+    expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Jan 2027');
+    expect(screen.getByTestId('status-banner').textContent).toContain('browser storage is full');
+  });
+
+  it('enforces strict banner precedence: turnError > viewportBanner > persistenceNotice', async () => {
+    const savedState = createInitialState(DEFAULT_INITIAL_SEED, {
+      datasetVersion: 'old-version',
+      scenarioId: DISK_DATASET.scenarioSeed.id,
+    });
+    const storage = createMemoryStorage({ [SAVE_STORAGE_KEY]: serializeSave(savedState) });
+    const canvas2d = createStubView('canvas2d');
+    let failTurn = false;
+
+    render(() => (
+      <App
+        storage={storage}
+        loadDataset={createResolvedDiskLoader()}
+        turnResolver={(input) => {
+          if (failTurn) {
+            return { ok: false, message: 'turn failed' };
+          }
+          return resolveDemandTurn(input);
+        }}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({ ok: false, reason: 'webgl-unavailable' }),
+          })
+        }
+        loadCanvas2DGlobe={() =>
+          Promise.resolve({
+            createCanvas2DGlobe: () => canvas2d.view,
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('render-engine-kind').textContent).toBe('canvas2d');
+    });
+
+    expect(screen.getByTestId('status-banner').textContent).toContain(CANVAS2D_FALLBACK_MESSAGE);
+
+    failTurn = true;
+    fireEvent.click(screen.getByTestId('btn-next-turn'));
+    expect(screen.getByTestId('status-banner').textContent).toContain(TURN_ERROR_MESSAGE);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss status message' }));
+    expect(screen.getByTestId('status-banner').textContent).toContain(CANVAS2D_FALLBACK_MESSAGE);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss status message' }));
+    expect(screen.getByTestId('status-banner').textContent).toContain(
+      DATASET_VERSION_MISMATCH_MESSAGE,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss status message' }));
+    expect(screen.queryByTestId('status-banner')).toBeNull();
+  });
+
+  it('calls storage.getItem once on ready load, hydrates turn 3 viewModel and KPIs immediately, and skips saveGame when Next Turn fails', async () => {
+    const savedState = {
+      ...createInitialState(DEFAULT_INITIAL_SEED, {
+        datasetVersion: DISK_DATASET.manifest.datasetVersion,
+        scenarioId: DISK_DATASET.scenarioSeed.id,
+      }),
+      turn: 3,
+    };
+    const backing = new Map<string, string>([[SAVE_STORAGE_KEY, serializeSave(savedState)]]);
+    const getItemSpy = vi.fn<(key: string) => string | null>((key) => backing.get(key) ?? null);
+    const setItemSpy = vi.fn<(key: string, value: string) => void>((key, value) => {
+      backing.set(key, value);
+    });
+    const storage: StorageLike = {
+      getItem: getItemSpy,
+      setItem: setItemSpy,
+      removeItem: (key) => {
+        backing.delete(key);
+      },
+    };
+    const webgl = createStubView('webgl');
+    let failTurn = false;
+
+    const turn3World = resolveEffectiveWorld(
+      DISK_DATASET.worldSeed,
+      DISK_DATASET.scenarioSeed,
+      EMPTY_WORLD_DELTA,
+      3,
+    );
+    const turn3Demand = resolveDemandTurn(turn3World.demandInput);
+    expect(turn3Demand.ok).toBe(true);
+    if (!turn3Demand.ok) {
+      return;
+    }
+    const turn3Revenue = turn3Demand.snapshot.flightCabins
+      .filter((entry) => entry.airlineId === turn3World.playerAirlineId)
+      .reduce((sum, entry) => sum + entry.revenue, 0);
+    const turn3Boarded = turn3Demand.snapshot.flightCabins
+      .filter((entry) => entry.airlineId === turn3World.playerAirlineId)
+      .reduce((sum, entry) => sum + entry.passengersBoarded, 0);
+
+    let loadAttempt = 0;
+    render(() => (
+      <App
+        storage={storage}
+        loadDataset={() => {
+          loadAttempt += 1;
+          if (loadAttempt === 1) {
+            return Promise.resolve({ ok: false, message: 'temporary failure' });
+          }
+          return Promise.resolve({ ok: true, value: DISK_DATASET });
+        }}
+        turnResolver={(input) => {
+          if (failTurn) {
+            return { ok: false, message: 'failed next turn' };
+          }
+          return resolveDemandTurn(input);
+        }}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webgl.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('btn-retry-world-load')).toBeTruthy();
+    });
+    expect(getItemSpy).toHaveBeenCalledTimes(0);
+
+    fireEvent.click(screen.getByTestId('btn-retry-world-load'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('render-engine-kind').textContent).toBe('webgl');
+    });
+
+    expect(getItemSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Mar 2027');
+    expect(screen.getByTestId('kpi-revenue-value').textContent).toBe(formatMillions(turn3Revenue));
+    expect(screen.getByTestId('kpi-pax-value').textContent).toBe(formatInteger(turn3Boarded));
+    expect(webgl.setViewModel.mock.calls.at(-1)?.[0].turnNumber).toBe(3);
+
+    failTurn = true;
+    fireEvent.click(screen.getByTestId('btn-next-turn'));
+    expect(screen.getByTestId('status-banner').textContent).toContain(TURN_ERROR_MESSAGE);
+    expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Mar 2027');
+    expect(setItemSpy).toHaveBeenCalledTimes(0);
+  });
+
+  it('recovers cleanly on Next Turn after an initial turn resolver failure while preserving banner precedence over persistenceNotice', async () => {
+    const savedState = createInitialState(DEFAULT_INITIAL_SEED, {
+      datasetVersion: 'legacy-dataset-version',
+      scenarioId: DISK_DATASET.scenarioSeed.id,
+    });
+    const storage = createMemoryStorage({ [SAVE_STORAGE_KEY]: serializeSave(savedState) });
+    const webgl = createStubView('webgl');
+    let failTurn = true;
+
+    render(() => (
+      <App
+        storage={storage}
+        loadDataset={createResolvedDiskLoader()}
+        turnResolver={(input) => {
+          if (failTurn) {
+            return { ok: false, message: 'initial boot error' };
+          }
+          return resolveDemandTurn(input);
+        }}
+        loadWebGLGlobe={() =>
+          Promise.resolve({
+            mountWebGLGlobe: () => ({
+              ok: true,
+              view: webgl.view,
+              onContextLost: () => () => undefined,
+            }),
+          })
+        }
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('render-engine-kind').textContent).toBe('webgl');
+    });
+
+    expect(screen.getByTestId('status-banner').textContent).toContain(TURN_ERROR_MESSAGE);
+    expect(screen.getByTestId('kpi-pax-value').textContent).toBe('0');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss status message' }));
+    expect(screen.getByTestId('status-banner').textContent).toContain(
+      DATASET_VERSION_MISMATCH_MESSAGE,
+    );
+
+    failTurn = false;
+    fireEvent.click(screen.getByTestId('btn-next-turn'));
+    expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Jan 2027');
+    expect(webgl.setViewModel.mock.calls.at(-1)?.[0].turnNumber).toBe(1);
+  });
+
+  it('uses btn-retry-viewport as StatusBanner default retryTestId and honors custom retryTestId', () => {
+    const onRetry = vi.fn();
+    const { unmount } = render(() => (
+      <StatusBanner message="Viewport warning" tone="error" onRetry={onRetry} />
+    ));
+
+    const defaultRetryBtn = screen.getByTestId('btn-retry-viewport');
+    fireEvent.click(defaultRetryBtn);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    unmount();
+
+    render(() => (
+      <StatusBanner
+        message="World load error"
+        tone="error"
+        retryTestId="btn-retry-world-load"
+        onRetry={onRetry}
+      />
+    ));
+    const customRetryBtn = screen.getByTestId('btn-retry-world-load');
+    fireEvent.click(customRetryBtn);
+    expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('App adversarial turn and viewport resilience checks', () => {
   it('preserves turn number and last valid snapshot when Next Turn returns ok: false, and clears on recovery', async () => {
     const webgl = createStubView('webgl');
@@ -135,17 +855,25 @@ describe('App adversarial turn and viewport resilience checks', () => {
       return resolveDemandTurn(input);
     });
 
-    const initialResult = resolveDemandTurn(advanceWorldMonth(WORLD_SNAPSHOT, 1));
+    const initialWorld = resolveEffectiveWorld(
+      DISK_DATASET.worldSeed,
+      DISK_DATASET.scenarioSeed,
+      EMPTY_WORLD_DELTA,
+      0,
+    );
+    const initialResult = resolveDemandTurn(initialWorld.demandInput);
     expect(initialResult.ok).toBe(true);
     if (!initialResult.ok) {
       return;
     }
     const initialPax = initialResult.snapshot.flightCabins
-      .filter((entry) => entry.airlineId === WORLD_SNAPSHOT.playerAirlineId)
+      .filter((entry) => entry.airlineId === initialWorld.playerAirlineId)
       .reduce((sum, entry) => sum + entry.passengersBoarded, 0);
 
     render(() => (
       <App
+        storage={createMemoryStorage()}
+        loadDataset={createResolvedDiskLoader()}
         turnResolver={resolver}
         loadWebGLGlobe={() =>
           Promise.resolve({
@@ -176,10 +904,12 @@ describe('App adversarial turn and viewport resilience checks', () => {
     expect(screen.getByTestId('kpi-turn').textContent).toContain('Jan 2027');
   });
 
-  it('handles initial turn ok: false gracefully without crashing', () => {
+  it('handles initial turn ok: false gracefully without crashing', async () => {
     const webgl = createStubView('webgl');
     render(() => (
       <App
+        storage={createMemoryStorage()}
+        loadDataset={createResolvedDiskLoader()}
         turnResolver={() => ({ ok: false, message: 'boot failure' })}
         loadWebGLGlobe={() =>
           Promise.resolve({
@@ -193,8 +923,10 @@ describe('App adversarial turn and viewport resilience checks', () => {
       />
     ));
 
+    await waitFor(() => {
+      expect(screen.getByTestId('status-banner').textContent).toContain(TURN_ERROR_MESSAGE);
+    });
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('AirlineManager');
-    expect(screen.getByTestId('status-banner').textContent).toContain(TURN_ERROR_MESSAGE);
     expect(screen.getByTestId('kpi-pax').textContent).toContain('0');
   });
 
@@ -202,6 +934,8 @@ describe('App adversarial turn and viewport resilience checks', () => {
     const canvas2d = createStubView('canvas2d');
     render(() => (
       <App
+        storage={createMemoryStorage()}
+        loadDataset={createResolvedDiskLoader()}
         loadWebGLGlobe={() =>
           Promise.resolve({
             mountWebGLGlobe: () => ({ ok: false, reason: 'webgl-unavailable' }),
@@ -225,6 +959,8 @@ describe('App adversarial turn and viewport resilience checks', () => {
     const canvas2d = createStubView('canvas2d');
     render(() => (
       <App
+        storage={createMemoryStorage()}
+        loadDataset={createResolvedDiskLoader()}
         loadWebGLGlobe={() =>
           Promise.resolve({
             mountWebGLGlobe: () => {
@@ -253,6 +989,8 @@ describe('App adversarial turn and viewport resilience checks', () => {
 
     render(() => (
       <App
+        storage={createMemoryStorage()}
+        loadDataset={createResolvedDiskLoader()}
         loadWebGLGlobe={() =>
           Promise.resolve({
             mountWebGLGlobe: () => ({
@@ -294,6 +1032,8 @@ describe('App adversarial turn and viewport resilience checks', () => {
 
     render(() => (
       <App
+        storage={createMemoryStorage()}
+        loadDataset={createResolvedDiskLoader()}
         loadWebGLGlobe={() => {
           attempt += 1;
           if (attempt === 1) {
@@ -334,7 +1074,18 @@ describe('App adversarial turn and viewport resilience checks', () => {
     const mountSpy = vi.fn();
     const webgl = createStubView('webgl');
 
-    const { unmount } = render(() => <App loadWebGLGlobe={() => deferred.promise} />);
+    const { unmount } = render(() => (
+      <App
+        storage={createMemoryStorage()}
+        loadDataset={createResolvedDiskLoader()}
+        loadWebGLGlobe={() => deferred.promise}
+      />
+    ));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Dec 2026');
+    });
+
     unmount();
 
     deferred.resolve({
@@ -347,8 +1098,7 @@ describe('App adversarial turn and viewport resilience checks', () => {
         };
       },
     });
-    await Promise.resolve();
-    await Promise.resolve();
+    await flushMicrotasks();
 
     expect(mountSpy).not.toHaveBeenCalled();
   });
@@ -357,6 +1107,8 @@ describe('App adversarial turn and viewport resilience checks', () => {
     const webgl = createStubView('webgl');
     render(() => (
       <App
+        storage={createMemoryStorage()}
+        loadDataset={createResolvedDiskLoader()}
         loadWebGLGlobe={() =>
           Promise.resolve({
             mountWebGLGlobe: () => ({
@@ -387,6 +1139,8 @@ describe('App adversarial turn and viewport resilience checks', () => {
 
     render(() => (
       <App
+        storage={createMemoryStorage()}
+        loadDataset={createResolvedDiskLoader()}
         loadWebGLGlobe={() =>
           Promise.resolve({
             mountWebGLGlobe: () => ({
@@ -426,7 +1180,7 @@ describe('App adversarial turn and viewport resilience checks', () => {
 
     expect(canvas2d.setViewModel).toHaveBeenCalled();
     const receivedVm = canvas2d.setViewModel.mock.calls.at(-1)?.[0];
-    expect(receivedVm?.turnNumber).toBe(2);
+    expect(receivedVm?.turnNumber).toBe(1);
 
     expect(canvas2d.setRenderState).toHaveBeenCalled();
     const receivedState = canvas2d.setRenderState.mock.calls.at(-1)?.[0];
@@ -442,6 +1196,8 @@ describe('App adversarial turn and viewport resilience checks', () => {
 
     render(() => (
       <App
+        storage={createMemoryStorage()}
+        loadDataset={createResolvedDiskLoader()}
         loadWebGLGlobe={() =>
           Promise.resolve({
             mountWebGLGlobe: () => ({
@@ -491,6 +1247,8 @@ describe('App adversarial turn and viewport resilience checks', () => {
 
     const { unmount } = render(() => (
       <App
+        storage={createMemoryStorage()}
+        loadDataset={createResolvedDiskLoader()}
         loadWebGLGlobe={() =>
           Promise.resolve({
             mountWebGLGlobe: () => ({ ok: false, reason: 'webgl-unavailable' }),
@@ -512,20 +1270,25 @@ describe('App adversarial turn and viewport resilience checks', () => {
         return canvas2d.view;
       },
     });
-    await Promise.resolve();
-    await Promise.resolve();
+    await flushMicrotasks();
 
     expect(createCanvasSpy).not.toHaveBeenCalled();
   });
 
   it('handles missing cabin slice cleanly in Route Inspector and supports Airport filter/sibling/endpoint navigation', async () => {
     const webgl = createStubView('webgl');
-    const turn1 = resolveDemandTurn(advanceWorldMonth(WORLD_SNAPSHOT, 1));
-    expect(turn1.ok).toBe(true);
-    if (!turn1.ok) {
+    const world = resolveEffectiveWorld(
+      DISK_DATASET.worldSeed,
+      DISK_DATASET.scenarioSeed,
+      EMPTY_WORLD_DELTA,
+      0,
+    );
+    const turn0 = resolveDemandTurn(world.demandInput);
+    expect(turn0.ok).toBe(true);
+    if (!turn0.ok) {
       return;
     }
-    const vm = buildGlobeViewModel(WORLD_SNAPSHOT, turn1.snapshot, 1);
+    const vm = buildGlobeViewModel(world, turn0.snapshot, 0);
     const routeWithoutFirst = vm.routes.find((route) => route.cabins.first === undefined);
     expect(routeWithoutFirst).toBeDefined();
     if (routeWithoutFirst === undefined) {
@@ -534,6 +1297,8 @@ describe('App adversarial turn and viewport resilience checks', () => {
 
     render(() => (
       <App
+        storage={createMemoryStorage()}
+        loadDataset={createResolvedDiskLoader()}
         loadWebGLGlobe={() =>
           Promise.resolve({
             mountWebGLGlobe: () => ({

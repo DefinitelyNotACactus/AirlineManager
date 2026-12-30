@@ -5,6 +5,7 @@ export type StatusBannerTone = 'info' | 'warning' | 'error';
 export interface StatusBannerProps {
   message: string;
   tone?: StatusBannerTone;
+  retryTestId?: string | undefined;
   onRetry?: (() => void) | undefined;
   onDismiss?: (() => void) | undefined;
 }
@@ -33,7 +34,7 @@ export function StatusBanner(props: StatusBannerProps): JSX.Element {
       <Show when={props.onRetry !== undefined}>
         <button
           type="button"
-          data-testid="btn-retry-viewport"
+          data-testid={props.retryTestId ?? 'btn-retry-viewport'}
           onClick={() => props.onRetry?.()}
           class="shrink-0 cursor-pointer rounded-md border border-current/35 bg-white/10 px-2.5 py-1 text-xs font-semibold transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
         >

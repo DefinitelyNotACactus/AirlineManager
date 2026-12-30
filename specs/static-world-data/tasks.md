@@ -52,10 +52,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T6a: Async App Bootstrap, Persistence Wiring & UI Migration
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/ui/`, `tests/ui/`.
 - **Covers:** R6, AC6
 - **Done When:** `src/ui/formatters.ts` imports `formatTurnLabel` from `@/engine`, `src/ui/{TopBar,BottomDock,OverlaysRail}.tsx` import display-metadata types from `@/engine`, `src/ui/AttributionPopover.tsx` renders passed `attributions` with calm empty-state copy, `src/ui/StatusBanner.tsx` supports optional `retryTestId` (default `'btn-retry-viewport'`), and `src/ui/App.tsx` loads static JSON asynchronously via `fetchWorldDataset` with `AbortController`/generation cancellation, keeps `<h1>AirlineManager</h1>` and the exclusive `<footer>` build stamp rendered across `loading`, `error`, and `ready` states, wires `loadSave`/`saveGame` persistence with calm dismissible dataset/scenario mismatch notices and banner precedence, and advances 0-based `SimulationState` turns via `advanceTurn` + `resolveEffectiveWorld`; SolidJS tests in `tests/ui/` verify loading, retry recovery (`btn-retry-world-load`), cancellation, persistence resume/mismatch, and live `Next Turn` updates with `pnpm run verify:fast` green.
+- **Handoff:** Migrated `src/ui/{hudCopy,formatters,TopBar,OverlaysRail,BottomDock,AttributionPopover,StatusBanner,App}.tsx` and `tests/ui/{App,adversarial}.test.tsx` off legacy `@/data/{worldSnapshot,attribution}` onto `@/engine`, `@/persistence`, and `@/data` (`fetchWorldDataset`). `App.tsx` implements `loading`/`error`/`ready` shells, `loadGeneration` + `AbortController` cancellation, `loadSave`/`saveGame` persistence lifecycle, banner precedence, and 0-based turns. Verifier (Gemini Neon) converged with `0 BLOCKERS | 2 NITS` after adding 5 adversarial UI tests (39/39 files, 459/459 tests passing; Entry Shell `72.74 KiB / 150.00 KiB` gzipped).
 
 ## T6b: Retire Legacy Inline Data, Tighten Renderer to `ResolvedWorld` & Golden Dataset Tests
 
