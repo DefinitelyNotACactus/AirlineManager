@@ -9,6 +9,7 @@ import {
   type PassengerSegment,
   type RegionAirlineSnapshot,
   type RegionNode,
+  type ResolvedWorld,
 } from '@/engine';
 import { getRouteLoadColorHex } from '@/renderer/math/colors';
 import {
@@ -30,7 +31,6 @@ import {
   type RegionCatchmentVM,
   type RouteArcVM,
   type Vec3,
-  type WorldSnapshot,
 } from '@/renderer/types';
 
 export const MAX_GLOBAL_OD_CHORDS = 25;
@@ -210,7 +210,7 @@ interface EdgeAccumulator {
 }
 
 function scanFlightCabins(
-  world: WorldSnapshot,
+  world: ResolvedWorld,
   flightCabins: readonly FlightCabinSnapshot[],
   flightEdges: readonly FlightEdge[],
   airportAccById: Map<string, AirportAccumulator>,
@@ -496,11 +496,11 @@ interface ActiveAirportRecord {
 }
 
 export function buildGlobeViewModel(
-  world: WorldSnapshot,
+  world: ResolvedWorld,
   snapshot: DemandSnapshot,
   turnNumber: number,
 ): GlobeViewModel {
-  const warnings: string[] = [...(world.warnings ?? [])];
+  const warnings: string[] = [...world.warnings];
 
   const rawRegions = world.demandInput.regions;
   const sortedRegions = isSortedById(rawRegions)

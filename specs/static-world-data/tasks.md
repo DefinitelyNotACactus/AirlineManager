@@ -60,10 +60,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T6b: Retire Legacy Inline Data, Tighten Renderer to `ResolvedWorld` & Golden Dataset Tests
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/data/worldSnapshot.ts`, `src/data/attribution.ts`, `src/renderer/types.ts`, `src/renderer/viewModel.ts`, `tests/data/`.
 - **Covers:** R1, R6, AC1, AC3
 - **Done When:** `src/data/worldSnapshot.ts`, `src/data/attribution.ts`, and `tests/data/worldSnapshot.test.ts` are deleted; `src/renderer/types.ts` drops the transitional `WorldSnapshot`, `AirlineDisplayMeta`, and `PreviewKpiBaseline` exports and `src/renderer/viewModel.ts` accepts `ResolvedWorld` directly; `tests/data/worldDatasetParity.test.ts` transitions to golden invariant assertions on `public/data/**` entity counts, topology, and turn `0`/`5`/`11` `DemandSnapshot` totals; `pnpm run verify:fast` passes.
+- **Handoff:** Deleted `src/data/worldSnapshot.ts`, `src/data/attribution.ts`, and `tests/data/worldSnapshot.test.ts` (zero legacy references across `src/`, `tests/`, `e2e/`, `scripts/`, and configs); dropped transitional `WorldSnapshot`/`AirlineDisplayMeta`/`PreviewKpiBaseline` exports from `src/renderer/types.ts`; tightened `src/renderer/viewModel.ts` (`scanFlightCabins`, `buildGlobeViewModel`) to accept `ResolvedWorld` directly; transitioned `tests/data/worldDatasetParity.test.ts` to golden turn `0`/`5`/`11` invariants. Verifier (Gemini Neon) converged with `0 BLOCKERS | 2 NITS` (38/38 files, 460/460 tests passing; `98.76%` lines / `95.59%` branches).
 
 ## T7: Three-Gate Bundle/Data Integrity Check & Playwright E2E Verification
 

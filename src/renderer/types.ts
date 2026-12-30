@@ -1,16 +1,10 @@
 import type {
   AirlineDisplayMeta,
-  AirportDisplayMeta,
   CabinClass,
   DemandDiagnostics,
-  DemandEngineInput,
   PassengerSegment,
-  PreviewKpiBaseline,
   RegionAirlineSnapshot,
-  RegionDisplayMeta,
 } from '@/engine';
-
-export type { AirlineDisplayMeta, PreviewKpiBaseline } from '@/engine';
 
 export const GLOBE_RADIUS = 1;
 export const BORDERS_RADIUS = 1.002;
@@ -84,23 +78,6 @@ export interface PickResult {
   readonly type: 'airport' | 'route';
   readonly id: string;
   readonly screenDistPx: number;
-}
-
-export interface WorldSnapshot {
-  readonly asOf: string;
-  readonly startYear: number;
-  readonly startMonthIndex: number;
-  readonly playerAirlineId: string;
-  readonly demandInput: DemandEngineInput;
-  readonly airportsMeta: Readonly<
-    Record<string, Pick<AirportDisplayMeta, 'id' | 'name' | 'city' | 'countryCode'>>
-  >;
-  readonly regionsMeta: Readonly<
-    Record<string, Pick<RegionDisplayMeta, 'id' | 'name' | 'countryCode'>>
-  >;
-  readonly airlinesMeta: Readonly<Record<string, AirlineDisplayMeta>>;
-  readonly previewBaseline: PreviewKpiBaseline;
-  readonly warnings?: readonly string[];
 }
 
 export type OverlayId =

@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DATA_ATTRIBUTIONS } from '@/data/attribution';
 import {
-  WORLD_SNAPSHOT,
-  advanceWorldMonth,
-  formatTurnLabel as legacyFormatTurnLabel,
-} from '@/data/worldSnapshot';
-import {
-  CABIN_RANK,
   DEFAULT_DATASET_VERSION,
   DEFAULT_SCENARIO_ID,
   EMPTY_WORLD_DELTA,
@@ -14,8 +7,7 @@ import {
   formatTurnLabel,
   resolveDemandTurn,
   resolveEffectiveWorld,
-  type DemandEngineInput,
-  type RegionAffinity,
+  type DemandDiagnostics,
 } from '@/engine';
 import { loadDiskDataset, loadDiskJson, resolveDiskWorld } from '@tests/helpers/loadDiskDataset';
 
@@ -25,6 +17,86 @@ interface RawTableShape {
   readonly columns: readonly string[];
   readonly rows: readonly (readonly unknown[])[];
 }
+
+interface GoldenTurnExpectation {
+  readonly turn: number;
+  readonly label: string;
+  readonly diagnostics: DemandDiagnostics;
+  readonly odMarketsLength: number;
+  readonly flightCabinsLength: number;
+  readonly regionAirlinesLength: number;
+}
+
+const GOLDEN_PREVIEW_BASELINE = {
+  cash: 148_500_000,
+  profitLoss: 12_400_000,
+  debt: 62_000_000,
+  cargoTons: 4_820,
+};
+
+const GOLDEN_ERA_CONFIG = {
+  maxStops: 1,
+  minShareCutoff: 0.005,
+  maxSpilloverIterations: 10,
+  spilloverResidualThreshold: 0.01,
+};
+
+const GOLDEN_TURNS: readonly GoldenTurnExpectation[] = [
+  {
+    turn: 0,
+    label: 'Dec 2026',
+    diagnostics: {
+      totalSystemPotentialDemand: 6628910.657513744,
+      reachablePotentialDemand: 4305900.549825194,
+      evaluatedOdPairs: 229,
+      reachablePaths: 443,
+      candidateItineraries: 3170,
+      iterationsRun: 5,
+      residualSpill: 0,
+      totalBoardedTrips: 357384,
+      totalDoNotFlyDemand: 3948516.5498251934,
+    },
+    odMarketsLength: 229,
+    flightCabinsLength: 358,
+    regionAirlinesLength: 47,
+  },
+  {
+    turn: 5,
+    label: 'May 2027',
+    diagnostics: {
+      totalSystemPotentialDemand: 7262263.267516522,
+      reachablePotentialDemand: 4719015.935750847,
+      evaluatedOdPairs: 229,
+      reachablePaths: 443,
+      candidateItineraries: 3170,
+      iterationsRun: 4,
+      residualSpill: 0,
+      totalBoardedTrips: 356473,
+      totalDoNotFlyDemand: 4362542.935750849,
+    },
+    odMarketsLength: 229,
+    flightCabinsLength: 358,
+    regionAirlinesLength: 47,
+  },
+  {
+    turn: 11,
+    label: 'Nov 2027',
+    diagnostics: {
+      totalSystemPotentialDemand: 6798616.977888129,
+      reachablePotentialDemand: 4416594.483864842,
+      evaluatedOdPairs: 229,
+      reachablePaths: 443,
+      candidateItineraries: 3170,
+      iterationsRun: 4,
+      residualSpill: 0,
+      totalBoardedTrips: 357407,
+      totalDoNotFlyDemand: 4059187.4838648434,
+    },
+    odMarketsLength: 229,
+    flightCabinsLength: 358,
+    regionAirlinesLength: 47,
+  },
+];
 
 function readRawTable(relativePath: string): RawTableShape {
   const raw = loadDiskJson(relativePath);
@@ -84,58 +156,6 @@ function expectStrictlySorted(keys: readonly string[], label: string): void {
   }
 }
 
-function normalizeAffinity(affinity: RegionAffinity): RegionAffinity {
-  const ordered = compareUtf16(affinity.regionAId, affinity.regionBId) < 0;
-  return {
-    regionAId: ordered ? affinity.regionAId : affinity.regionBId,
-    regionBId: ordered ? affinity.regionBId : affinity.regionAId,
-    affinityMultiplier: affinity.affinityMultiplier,
-    ...(affinity.railCompetitionFactor !== undefined
-      ? { railCompetitionFactor: affinity.railCompetitionFactor }
-      : {}),
-    ...(affinity.oneWayShareOverride !== undefined
-      ? { oneWayShareOverride: affinity.oneWayShareOverride }
-      : {}),
-  };
-}
-
-function canonicalizeDemandInput(input: DemandEngineInput): DemandEngineInput {
-  const regions = [...input.regions].sort((a, b) => compareUtf16(a.id, b.id));
-  const airports = [...input.airports].sort((a, b) => compareUtf16(a.id, b.id));
-  const groundBridges = [...input.groundBridges].sort((a, b) =>
-    compareUtf16(`${a.regionId}|${a.airportId}`, `${b.regionId}|${b.airportId}`),
-  );
-  const affinities = (input.affinities ?? [])
-    .map(normalizeAffinity)
-    .sort((a, b) => compareUtf16(`${a.regionAId}|${a.regionBId}`, `${b.regionAId}|${b.regionBId}`));
-  const flightEdges = [...input.flightEdges]
-    .map((edge) => ({
-      ...edge,
-      cabins: [...edge.cabins].sort((a, b) => CABIN_RANK[a.cabin] - CABIN_RANK[b.cabin]),
-    }))
-    .sort((a, b) => compareUtf16(a.id, b.id));
-  const brandMemories = [...(input.brandMemories ?? [])].sort((a, b) =>
-    compareUtf16(`${a.airlineId}|${a.regionId}`, `${b.airlineId}|${b.regionId}`),
-  );
-  const alliances = [...(input.alliances ?? [])]
-    .map((alliance) => ({
-      ...alliance,
-      airlineIds: [...alliance.airlineIds].sort(compareUtf16),
-    }))
-    .sort((a, b) => compareUtf16(a.id, b.id));
-
-  return {
-    regions,
-    affinities,
-    airports,
-    groundBridges,
-    flightEdges,
-    brandMemories,
-    alliances,
-    ...(input.eraConfig !== undefined ? { eraConfig: { ...input.eraConfig } } : {}),
-  };
-}
-
 describe('static tabular world dataset on disk', () => {
   it('stores all 11 files with valid schemas, strict UTF-16 sorting, and expected counts', () => {
     const dataset = loadDiskDataset();
@@ -144,7 +164,19 @@ describe('static tabular world dataset on disk', () => {
     expect(dataset.manifest.asOf).toBe('2026-12');
     expect(dataset.manifest.baseYear).toBe(2026);
     expect(dataset.manifest.defaultScenarioId).toBe(DEFAULT_SCENARIO_ID);
-    expect(dataset.manifest.attributions).toEqual(DATA_ATTRIBUTIONS);
+
+    expect(dataset.manifest.attributions).toHaveLength(3);
+    for (const entry of dataset.manifest.attributions) {
+      expect(entry.title.trim().length).toBeGreaterThan(0);
+      expect(entry.source.trim().length).toBeGreaterThan(0);
+      expect(entry.license.trim().length).toBeGreaterThan(0);
+      expect(entry.summary.trim().length).toBeGreaterThan(0);
+    }
+    const naturalEarth = dataset.manifest.attributions.find(
+      (entry) => entry.id === 'natural-earth-world-atlas',
+    );
+    expect(naturalEarth?.source).toContain('Natural Earth');
+    expect(naturalEarth?.license).toContain('Public Domain');
 
     const { worldFiles } = dataset.manifest;
     for (const filePath of [
@@ -180,7 +212,7 @@ describe('static tabular world dataset on disk', () => {
     expect(dataset.scenarioSeed.flightEdges).toHaveLength(112);
     expect(dataset.scenarioSeed.brandMemories).toHaveLength(20);
     expect(dataset.scenarioSeed.alliances).toHaveLength(2);
-    expect(dataset.scenarioSeed.eraConfig).toEqual(WORLD_SNAPSHOT.demandInput.eraConfig);
+    expect(dataset.scenarioSeed.eraConfig).toStrictEqual(GOLDEN_ERA_CONFIG);
 
     const bridgedAirports = new Set(dataset.worldSeed.bridges.map((b) => b.airportId));
     const pureAirsideHubs = dataset.worldSeed.airports.filter((a) => !bridgedAirports.has(a.id));
@@ -283,68 +315,47 @@ describe('static tabular world dataset on disk', () => {
     );
   });
 
-  it('matches WORLD_SNAPSHOT metadata, turn labels, DemandEngineInput, and DemandSnapshot bit-for-bit across turns 0, 5, and 11', () => {
+  it('satisfies golden metadata, turn labels, diagnostics, snapshot lengths, and seasonal variation for turns 0, 5, and 11', () => {
     const dataset = loadDiskDataset();
-    const expectedLabels = new Map<number, string>([
-      [0, 'Dec 2026'],
-      [5, 'May 2027'],
-      [11, 'Nov 2027'],
-    ]);
+    const lonSeasonalityByTurn = new Map<number, number>();
+    const sydSeasonalityByTurn = new Map<number, number>();
+    const potentialDemandByTurn = new Map<number, number>();
 
-    for (const turn of [0, 5, 11]) {
-      const legacyTurn = turn + 1;
+    for (const golden of GOLDEN_TURNS) {
       const resolved = resolveEffectiveWorld(
         dataset.worldSeed,
         dataset.scenarioSeed,
         EMPTY_WORLD_DELTA,
-        turn,
+        golden.turn,
       );
-      expect(resolveDiskWorld(turn)).toEqual(resolved);
+      expect(resolveDiskWorld(golden.turn)).toEqual(resolved);
       expect(resolved.warnings).toEqual([]);
-      expect(resolved.previewBaseline).toEqual(WORLD_SNAPSHOT.previewBaseline);
-      expect(resolved.asOf).toBe(WORLD_SNAPSHOT.asOf);
-      expect(resolved.startYear).toBe(WORLD_SNAPSHOT.startYear);
-      expect(resolved.startMonthIndex).toBe(WORLD_SNAPSHOT.startMonthIndex);
-      expect(resolved.playerAirlineId).toBe(WORLD_SNAPSHOT.playerAirlineId);
+      expect(resolved.previewBaseline).toStrictEqual(GOLDEN_PREVIEW_BASELINE);
+      expect(resolved.asOf).toBe('2026-12');
+      expect(resolved.startYear).toBe(2026);
+      expect(resolved.startMonthIndex).toBe(11);
+      expect(resolved.playerAirlineId).toBe('meridian');
 
-      const newLabel = formatTurnLabel(resolved.startYear, resolved.startMonthIndex, turn);
-      const oldLabel = legacyFormatTurnLabel(
-        WORLD_SNAPSHOT.startYear,
-        WORLD_SNAPSHOT.startMonthIndex,
-        legacyTurn,
+      expect(formatTurnLabel(resolved.startYear, resolved.startMonthIndex, golden.turn)).toBe(
+        golden.label,
       );
-      expect(newLabel).toBe(expectedLabels.get(turn));
-      expect(newLabel).toBe(oldLabel);
 
-      expect(Object.keys(resolved.airportsMeta).sort(compareUtf16)).toEqual(
-        Object.keys(WORLD_SNAPSHOT.airportsMeta).sort(compareUtf16),
-      );
-      for (const [id, legacyMeta] of Object.entries(WORLD_SNAPSHOT.airportsMeta)) {
-        const meta = resolved.airportsMeta[id];
+      expect(Object.keys(resolved.airportsMeta)).toHaveLength(31);
+      for (const airport of dataset.worldSeed.airports) {
+        const meta = resolved.airportsMeta[airport.id];
         expect(meta).toBeDefined();
-        expect({
-          id: meta?.id,
-          name: meta?.name,
-          city: meta?.city,
-          countryCode: meta?.countryCode,
-        }).toStrictEqual(legacyMeta);
-        expect(meta?.iata).toBe(id);
+        expect(meta?.iata).toBe(airport.id);
         expect(meta?.icao).toMatch(/^[A-Z0-9]{4}$/);
         expect([1, 2, 3]).toContain(meta?.displayTier);
       }
 
-      expect(Object.keys(resolved.regionsMeta).sort(compareUtf16)).toEqual(
-        Object.keys(WORLD_SNAPSHOT.regionsMeta).sort(compareUtf16),
-      );
-      for (const [id, legacyMeta] of Object.entries(WORLD_SNAPSHOT.regionsMeta)) {
-        const meta = resolved.regionsMeta[id];
+      expect(Object.keys(resolved.regionsMeta)).toHaveLength(23);
+      for (const region of dataset.worldSeed.regions) {
+        const meta = resolved.regionsMeta[region.id];
         expect(meta).toBeDefined();
-        expect({
-          id: meta?.id,
-          name: meta?.name,
-          countryCode: meta?.countryCode,
-        }).toStrictEqual(legacyMeta);
+        expect(meta?.landmassId).not.toBeNull();
         expect(meta?.landmassId.length).toBeGreaterThan(0);
+        expect(meta?.languageGroup).not.toBeNull();
         expect(meta?.languageGroup.length).toBeGreaterThan(0);
       }
 
@@ -355,22 +366,38 @@ describe('static tabular world dataset on disk', () => {
         expect(bridgeMeta?.accessType).not.toBeNull();
       }
 
-      expect(resolved.airlinesMeta).toStrictEqual(WORLD_SNAPSHOT.airlinesMeta);
+      expect(Object.keys(resolved.airlinesMeta)).toHaveLength(6);
 
-      const legacyInput = advanceWorldMonth(WORLD_SNAPSHOT, legacyTurn);
-      expect(canonicalizeDemandInput(resolved.demandInput)).toStrictEqual(
-        canonicalizeDemandInput(legacyInput),
-      );
+      const lon = resolved.demandInput.regions.find((region) => region.id === 'lon');
+      const syd = resolved.demandInput.regions.find((region) => region.id === 'syd');
+      expect(lon).toBeDefined();
+      expect(syd).toBeDefined();
+      if (lon !== undefined && syd !== undefined) {
+        lonSeasonalityByTurn.set(golden.turn, lon.seasonalityFactor);
+        sydSeasonalityByTurn.set(golden.turn, syd.seasonalityFactor);
+      }
 
-      const newResult = resolveDemandTurn(resolved.demandInput);
-      const legacyResult = resolveDemandTurn(legacyInput);
-      expect(newResult.ok).toBe(true);
-      expect(legacyResult.ok).toBe(true);
-      if (!newResult.ok || !legacyResult.ok) {
+      const result = resolveDemandTurn(resolved.demandInput);
+      expect(result.ok).toBe(true);
+      if (!result.ok) {
         return;
       }
-      expect(newResult.snapshot).toStrictEqual(legacyResult.snapshot);
+
+      expect(result.snapshot.diagnostics).toStrictEqual(golden.diagnostics);
+      expect(result.snapshot.odMarkets).toHaveLength(golden.odMarketsLength);
+      expect(result.snapshot.flightCabins).toHaveLength(golden.flightCabinsLength);
+      expect(result.snapshot.regionAirlines).toHaveLength(golden.regionAirlinesLength);
+      potentialDemandByTurn.set(
+        golden.turn,
+        result.snapshot.diagnostics.totalSystemPotentialDemand,
+      );
     }
+
+    expect(lonSeasonalityByTurn.get(5)).toBeGreaterThan(lonSeasonalityByTurn.get(0) ?? Infinity);
+    expect(lonSeasonalityByTurn.get(5)).toBeGreaterThan(lonSeasonalityByTurn.get(11) ?? Infinity);
+    expect(sydSeasonalityByTurn.get(0)).toBeGreaterThan(sydSeasonalityByTurn.get(5) ?? Infinity);
+    expect(sydSeasonalityByTurn.get(11)).toBeGreaterThan(sydSeasonalityByTurn.get(5) ?? Infinity);
+    expect(new Set(potentialDemandByTurn.values()).size).toBe(3);
   }, 30_000);
 
   it('rejects escaping paths and unknown or prototype-polluting scenario IDs in disk loader helper', () => {
