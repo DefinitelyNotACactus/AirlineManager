@@ -41,6 +41,7 @@ interface AirportTimelineAccum {
   readonly minConnectionMinutes: number | null;
   readonly transferFrictionMinutes: number | null;
   readonly active?: boolean;
+  readonly activeYear?: number;
 }
 
 interface AirportModAccum {
@@ -270,6 +271,34 @@ function resolveOptionalAffinityField(
   return seedValue;
 }
 
+function resolveAirportActive(
+  airportActive: boolean,
+  openedYear: number | null,
+  closedYear: number | null,
+  currentYear: number,
+  histActive: boolean | undefined,
+  histActiveYear: number | undefined,
+  activeOverride: boolean | undefined,
+): boolean {
+  if (activeOverride !== undefined) {
+    return activeOverride;
+  }
+  const dateAvailable =
+    (openedYear === null || currentYear >= openedYear) &&
+    (closedYear === null || currentYear < closedYear);
+  const baseActive = airportActive && dateAvailable;
+  if (histActive !== undefined && histActiveYear !== undefined) {
+    if (closedYear !== null && currentYear >= closedYear && closedYear > histActiveYear) {
+      return false;
+    }
+    if (openedYear !== null && currentYear >= openedYear && openedYear > histActiveYear) {
+      return baseActive;
+    }
+    return histActive;
+  }
+  return baseActive;
+}
+
 function foldTimeline(
   events: readonly TimelineEvent[],
   currentYear: number,
@@ -343,6 +372,7 @@ function foldTimeline(
             airports.set(event.targetId, {
               ...current,
               active: event.value,
+              activeYear: event.year,
             });
             break;
         }
@@ -677,12 +707,15 @@ export function resolveEffectiveWorld(
         mod.transferFrictionMinutes.add,
     );
 
-    const active =
-      delta?.activeOverride !== undefined
-        ? delta.activeOverride
-        : hist.active !== undefined
-          ? hist.active
-          : airport.active;
+    const active = resolveAirportActive(
+      airport.active,
+      airport.openedYear,
+      airport.closedYear,
+      currentYear,
+      hist.active,
+      hist.activeYear,
+      delta?.activeOverride,
+    );
 
     if (!isForbiddenKey(airport.id)) {
       airportsMeta[airport.id] = {

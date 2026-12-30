@@ -6,7 +6,7 @@ import {
 } from '@/engine/demand/config';
 import { buildCandidateItineraries } from '@/engine/demand/itineraries';
 import { discoverPhysicalPaths } from '@/engine/demand/paths';
-import { computeOdPotentialDemand } from '@/engine/demand/potential';
+import { computeOdPotentialDemand, computeOdPotentialTotal } from '@/engine/demand/potential';
 import { allocateCapacityWithSpillover, formatLegCabinKey } from '@/engine/demand/spillover';
 import type {
   AirlineShareSnapshot,
@@ -175,12 +175,16 @@ function computePotentialMarkets(
       if (origin.id === destination.id) {
         continue;
       }
-      const affinity = affinityByPair.get(unorderedPairKey(origin.id, destination.id));
-      const market = computeOdPotentialDemand(origin, destination, affinity);
-      totalSystemPotentialDemand += market.totalDemand;
-
+      const affinity =
+        affinityByPair.size > 0
+          ? affinityByPair.get(unorderedPairKey(origin.id, destination.id))
+          : undefined;
       if (reachableDests !== undefined && reachableDests.has(destination.id)) {
+        const market = computeOdPotentialDemand(origin, destination, affinity);
+        totalSystemPotentialDemand += market.totalDemand;
         getOrCreateNestedMap(reachablePotentialByOd, origin.id).set(destination.id, market);
+      } else {
+        totalSystemPotentialDemand += computeOdPotentialTotal(origin, destination, affinity);
       }
     }
   }

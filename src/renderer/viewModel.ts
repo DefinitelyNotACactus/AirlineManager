@@ -29,7 +29,8 @@ import {
   type GroundBridgeVM,
   type OdChordVM,
   type RegionCatchmentVM,
-  type RouteArcVM,
+  type RouteCorridorVM,
+  type RouteLegVM,
   type Vec3,
 } from '@/renderer/types';
 
@@ -343,49 +344,650 @@ function scanFlightCabins(
   };
 }
 
-interface ValidEdgeEntry {
-  readonly edge: FlightEdge;
-  readonly originIdx: number;
-  readonly destIdx: number;
+const CABIN_ORDER: readonly CabinClass[] = ['economy', 'premium_economy', 'business', 'first'];
+
+const ZERO_BY_SEGMENT: Readonly<Record<PassengerSegment, number>> = {
+  budget: 0,
+  leisure: 0,
+  business: 0,
+  first: 0,
+};
+
+interface MutableCabinAcc {
+  seatsOffered: number;
+  passengersBoarded: number;
+  localPassengers: number;
+  connectingPassengers: number;
+  roundTripPassengers: number;
+  oneWayPassengers: number;
+  budget: number;
+  leisure: number;
+  business: number;
+  first: number;
+  revenue: number;
+  spilledDemand: number;
+}
+
+function getEdgeCabinSnapshot(
+  edgeAcc: EdgeAccumulator,
+  cabin: CabinClass,
+): FlightCabinSnapshot | undefined {
+  switch (cabin) {
+    case 'economy':
+      return edgeAcc.economy;
+    case 'premium_economy':
+      return edgeAcc.premiumEconomy;
+    case 'business':
+      return edgeAcc.business;
+    case 'first':
+      return edgeAcc.first;
+  }
+}
+
+function addCabinSnapshot(acc: MutableCabinAcc, entry: FlightCabinSnapshot): void {
+  acc.seatsOffered += entry.seatsOffered;
+  acc.passengersBoarded += entry.passengersBoarded;
+  acc.localPassengers += entry.localPassengers;
+  acc.connectingPassengers += entry.connectingPassengers;
+  acc.roundTripPassengers += entry.roundTripPassengers;
+  acc.oneWayPassengers += entry.oneWayPassengers;
+  acc.budget += entry.passengersBySegment.budget;
+  acc.leisure += entry.passengersBySegment.leisure;
+  acc.business += entry.passengersBySegment.business;
+  acc.first += entry.passengersBySegment.first;
+  acc.revenue += entry.revenue;
+  acc.spilledDemand += entry.spilledDemand;
+}
+
+function finalizeCabinSlice(cabin: CabinClass, acc: MutableCabinAcc): CabinSliceVM {
+  const loadFactor = acc.seatsOffered > 0 ? acc.passengersBoarded / acc.seatsOffered : 0;
+  return {
+    cabin,
+    seatsOffered: acc.seatsOffered,
+    passengersBoarded: acc.passengersBoarded,
+    localPassengers: acc.localPassengers,
+    connectingPassengers: acc.connectingPassengers,
+    roundTripPassengers: acc.roundTripPassengers,
+    oneWayPassengers: acc.oneWayPassengers,
+    passengersBySegment: {
+      budget: acc.budget,
+      leisure: acc.leisure,
+      business: acc.business,
+      first: acc.first,
+    },
+    loadFactor,
+    revenue: acc.revenue,
+    spilledDemand: acc.spilledDemand,
+    colorHex: getRouteLoadColorHex(loadFactor, acc.spilledDemand),
+  };
+}
+
+function mergeTwoCabinSlices(fwd: CabinSliceVM, rev: CabinSliceVM): CabinSliceVM {
+  const seatsOffered = fwd.seatsOffered + rev.seatsOffered;
+  const passengersBoarded = fwd.passengersBoarded + rev.passengersBoarded;
+  const spilledDemand = fwd.spilledDemand + rev.spilledDemand;
+  const loadFactor = Math.max(fwd.loadFactor, rev.loadFactor);
+  return {
+    cabin: fwd.cabin,
+    seatsOffered,
+    passengersBoarded,
+    localPassengers: fwd.localPassengers + rev.localPassengers,
+    connectingPassengers: fwd.connectingPassengers + rev.connectingPassengers,
+    roundTripPassengers: fwd.roundTripPassengers + rev.roundTripPassengers,
+    oneWayPassengers: fwd.oneWayPassengers + rev.oneWayPassengers,
+    passengersBySegment: {
+      budget: fwd.passengersBySegment.budget + rev.passengersBySegment.budget,
+      leisure: fwd.passengersBySegment.leisure + rev.passengersBySegment.leisure,
+      business: fwd.passengersBySegment.business + rev.passengersBySegment.business,
+      first: fwd.passengersBySegment.first + rev.passengersBySegment.first,
+    },
+    loadFactor,
+    revenue: fwd.revenue + rev.revenue,
+    spilledDemand,
+    colorHex: getRouteLoadColorHex(loadFactor, spilledDemand),
+  };
+}
+
+function buildSingleEdgeLeg(
+  originAirportId: string,
+  destinationAirportId: string,
+  edge: FlightEdge,
+  edgeAcc: EdgeAccumulator | undefined,
+): RouteLegVM {
+  let cabinMask = 0;
+  const cabins: Partial<Record<CabinClass, CabinSliceVM>> = {};
+  let seatsOffered = 0;
+  let passengersBoarded = 0;
+  let localPassengers = 0;
+  let connectingPassengers = 0;
+  let roundTripPassengers = 0;
+  let oneWayPassengers = 0;
+  let passengersBySegment: Readonly<Record<PassengerSegment, number>> = ZERO_BY_SEGMENT;
+  let revenue = 0;
+  let spilledDemand = 0;
+
+  if (edgeAcc !== undefined) {
+    if (
+      edgeAcc.economy !== undefined &&
+      edgeAcc.premiumEconomy === undefined &&
+      edgeAcc.business === undefined &&
+      edgeAcc.first === undefined
+    ) {
+      const slice = toCabinSlice(edgeAcc.economy);
+      return {
+        originAirportId,
+        destinationAirportId,
+        flightEdgeIds: [edge.id],
+        cabinMask: CABIN_BIT_MASK.economy,
+        seatsOffered: slice.seatsOffered,
+        passengersBoarded: slice.passengersBoarded,
+        localPassengers: slice.localPassengers,
+        connectingPassengers: slice.connectingPassengers,
+        roundTripPassengers: slice.roundTripPassengers,
+        oneWayPassengers: slice.oneWayPassengers,
+        passengersBySegment: slice.passengersBySegment,
+        loadFactor: slice.loadFactor,
+        revenue: slice.revenue,
+        spilledDemand: slice.spilledDemand,
+        colorHex: slice.colorHex,
+        cabins: { economy: slice },
+      };
+    }
+
+    let cabinCount = 0;
+    let singleSlice: CabinSliceVM | undefined;
+    let budget = 0;
+    let leisure = 0;
+    let business = 0;
+    let first = 0;
+
+    if (edgeAcc.economy !== undefined) {
+      const slice = toCabinSlice(edgeAcc.economy);
+      cabins.economy = slice;
+      cabinMask |= CABIN_BIT_MASK.economy;
+      cabinCount += 1;
+      singleSlice = slice;
+      seatsOffered += slice.seatsOffered;
+      passengersBoarded += slice.passengersBoarded;
+      localPassengers += slice.localPassengers;
+      connectingPassengers += slice.connectingPassengers;
+      roundTripPassengers += slice.roundTripPassengers;
+      oneWayPassengers += slice.oneWayPassengers;
+      budget += slice.passengersBySegment.budget;
+      leisure += slice.passengersBySegment.leisure;
+      business += slice.passengersBySegment.business;
+      first += slice.passengersBySegment.first;
+      revenue += slice.revenue;
+      spilledDemand += slice.spilledDemand;
+    }
+    if (edgeAcc.premiumEconomy !== undefined) {
+      const slice = toCabinSlice(edgeAcc.premiumEconomy);
+      cabins.premium_economy = slice;
+      cabinMask |= CABIN_BIT_MASK.premium_economy;
+      cabinCount += 1;
+      singleSlice = slice;
+      seatsOffered += slice.seatsOffered;
+      passengersBoarded += slice.passengersBoarded;
+      localPassengers += slice.localPassengers;
+      connectingPassengers += slice.connectingPassengers;
+      roundTripPassengers += slice.roundTripPassengers;
+      oneWayPassengers += slice.oneWayPassengers;
+      budget += slice.passengersBySegment.budget;
+      leisure += slice.passengersBySegment.leisure;
+      business += slice.passengersBySegment.business;
+      first += slice.passengersBySegment.first;
+      revenue += slice.revenue;
+      spilledDemand += slice.spilledDemand;
+    }
+    if (edgeAcc.business !== undefined) {
+      const slice = toCabinSlice(edgeAcc.business);
+      cabins.business = slice;
+      cabinMask |= CABIN_BIT_MASK.business;
+      cabinCount += 1;
+      singleSlice = slice;
+      seatsOffered += slice.seatsOffered;
+      passengersBoarded += slice.passengersBoarded;
+      localPassengers += slice.localPassengers;
+      connectingPassengers += slice.connectingPassengers;
+      roundTripPassengers += slice.roundTripPassengers;
+      oneWayPassengers += slice.oneWayPassengers;
+      budget += slice.passengersBySegment.budget;
+      leisure += slice.passengersBySegment.leisure;
+      business += slice.passengersBySegment.business;
+      first += slice.passengersBySegment.first;
+      revenue += slice.revenue;
+      spilledDemand += slice.spilledDemand;
+    }
+    if (edgeAcc.first !== undefined) {
+      const slice = toCabinSlice(edgeAcc.first);
+      cabins.first = slice;
+      cabinMask |= CABIN_BIT_MASK.first;
+      cabinCount += 1;
+      singleSlice = slice;
+      seatsOffered += slice.seatsOffered;
+      passengersBoarded += slice.passengersBoarded;
+      localPassengers += slice.localPassengers;
+      connectingPassengers += slice.connectingPassengers;
+      roundTripPassengers += slice.roundTripPassengers;
+      oneWayPassengers += slice.oneWayPassengers;
+      budget += slice.passengersBySegment.budget;
+      leisure += slice.passengersBySegment.leisure;
+      business += slice.passengersBySegment.business;
+      first += slice.passengersBySegment.first;
+      revenue += slice.revenue;
+      spilledDemand += slice.spilledDemand;
+    }
+
+    if (cabinCount === 1 && singleSlice !== undefined) {
+      return {
+        originAirportId,
+        destinationAirportId,
+        flightEdgeIds: [edge.id],
+        cabinMask,
+        seatsOffered: singleSlice.seatsOffered,
+        passengersBoarded: singleSlice.passengersBoarded,
+        localPassengers: singleSlice.localPassengers,
+        connectingPassengers: singleSlice.connectingPassengers,
+        roundTripPassengers: singleSlice.roundTripPassengers,
+        oneWayPassengers: singleSlice.oneWayPassengers,
+        passengersBySegment: singleSlice.passengersBySegment,
+        loadFactor: singleSlice.loadFactor,
+        revenue: singleSlice.revenue,
+        spilledDemand: singleSlice.spilledDemand,
+        colorHex: singleSlice.colorHex,
+        cabins,
+      };
+    }
+    if (cabinCount > 1) {
+      passengersBySegment = { budget, leisure, business, first };
+    }
+  }
+
+  const loadFactor = seatsOffered > 0 ? passengersBoarded / seatsOffered : 0;
+  return {
+    originAirportId,
+    destinationAirportId,
+    flightEdgeIds: [edge.id],
+    cabinMask,
+    seatsOffered,
+    passengersBoarded,
+    localPassengers,
+    connectingPassengers,
+    roundTripPassengers,
+    oneWayPassengers,
+    passengersBySegment,
+    loadFactor,
+    revenue,
+    spilledDemand,
+    colorHex: getRouteLoadColorHex(loadFactor, spilledDemand),
+    cabins,
+  };
+}
+
+function buildMultiEdgeLeg(
+  originAirportId: string,
+  destinationAirportId: string,
+  firstEdge: FlightEdge,
+  extraEdges: readonly FlightEdge[],
+  edgeAccById: ReadonlyMap<string, EdgeAccumulator>,
+): RouteLegVM {
+  const orderedEdges = [firstEdge, ...extraEdges];
+  if (!isSortedById(orderedEdges)) {
+    orderedEdges.sort(compareEdgesById);
+  }
+  const flightEdgeIds = orderedEdges.map((edge) => edge.id);
+  const cabinAccByClass = new Map<CabinClass, MutableCabinAcc>();
+
+  for (const edge of orderedEdges) {
+    const edgeAcc = edgeAccById.get(edge.id);
+    if (edgeAcc === undefined) {
+      continue;
+    }
+    for (const cabin of CABIN_ORDER) {
+      const slot = getEdgeCabinSnapshot(edgeAcc, cabin);
+      if (slot === undefined) {
+        continue;
+      }
+      let acc = cabinAccByClass.get(cabin);
+      if (acc === undefined) {
+        acc = {
+          seatsOffered: 0,
+          passengersBoarded: 0,
+          localPassengers: 0,
+          connectingPassengers: 0,
+          roundTripPassengers: 0,
+          oneWayPassengers: 0,
+          budget: 0,
+          leisure: 0,
+          business: 0,
+          first: 0,
+          revenue: 0,
+          spilledDemand: 0,
+        };
+        cabinAccByClass.set(cabin, acc);
+      }
+      addCabinSnapshot(acc, slot);
+    }
+  }
+
+  let cabinMask = 0;
+  const cabins: Partial<Record<CabinClass, CabinSliceVM>> = {};
+  let seatsOffered = 0;
+  let passengersBoarded = 0;
+  let localPassengers = 0;
+  let connectingPassengers = 0;
+  let roundTripPassengers = 0;
+  let oneWayPassengers = 0;
+  let budget = 0;
+  let leisure = 0;
+  let business = 0;
+  let first = 0;
+  let revenue = 0;
+  let spilledDemand = 0;
+
+  for (const cabin of CABIN_ORDER) {
+    const acc = cabinAccByClass.get(cabin);
+    if (acc === undefined) {
+      continue;
+    }
+    const slice = finalizeCabinSlice(cabin, acc);
+    cabins[cabin] = slice;
+    cabinMask |= CABIN_BIT_MASK[cabin];
+    seatsOffered += slice.seatsOffered;
+    passengersBoarded += slice.passengersBoarded;
+    localPassengers += slice.localPassengers;
+    connectingPassengers += slice.connectingPassengers;
+    roundTripPassengers += slice.roundTripPassengers;
+    oneWayPassengers += slice.oneWayPassengers;
+    budget += slice.passengersBySegment.budget;
+    leisure += slice.passengersBySegment.leisure;
+    business += slice.passengersBySegment.business;
+    first += slice.passengersBySegment.first;
+    revenue += slice.revenue;
+    spilledDemand += slice.spilledDemand;
+  }
+
+  const loadFactor = seatsOffered > 0 ? passengersBoarded / seatsOffered : 0;
+  return {
+    originAirportId,
+    destinationAirportId,
+    flightEdgeIds,
+    cabinMask,
+    seatsOffered,
+    passengersBoarded,
+    localPassengers,
+    connectingPassengers,
+    roundTripPassengers,
+    oneWayPassengers,
+    passengersBySegment: { budget, leisure, business, first },
+    loadFactor,
+    revenue,
+    spilledDemand,
+    colorHex: getRouteLoadColorHex(loadFactor, spilledDemand),
+    cabins,
+  };
+}
+
+interface MutableCorridor {
+  readonly id: string;
+  readonly airlineId: string;
+  readonly airlineName: string;
+  readonly minAirportId: string;
+  readonly maxAirportId: string;
+  readonly startUnit: Vec3;
+  readonly endUnit: Vec3;
+  readonly distanceKm: number;
+  readonly angularSeparationRad: number;
+  readonly archHeight: number;
+  readonly apexRadius: number;
+  laneRank: number;
+  readonly forwardLeg: RouteLegVM | null;
+  readonly reverseLeg: RouteLegVM | null;
+  readonly cabinMask: number;
+  readonly seatsOffered: number;
+  readonly passengersBoarded: number;
+  readonly localPassengers: number;
+  readonly connectingPassengers: number;
+  readonly roundTripPassengers: number;
+  readonly oneWayPassengers: number;
+  readonly passengersBySegment: Readonly<Record<PassengerSegment, number>>;
+  readonly loadFactor: number;
+  readonly revenue: number;
+  readonly spilledDemand: number;
+  readonly colorHex: number;
+  readonly cabins: Readonly<Partial<Record<CabinClass, CabinSliceVM>>>;
+}
+
+interface MultiEdgeCorridorAcc {
+  readonly index: number;
+  readonly id: string;
+  readonly airlineId: string;
+  readonly minAirportId: string;
+  readonly maxAirportId: string;
   readonly startUnit: Vec3;
   readonly endUnit: Vec3;
   readonly omega: number;
-  laneRank: number;
+  forwardEdge: FlightEdge | null;
+  extraForwardEdges: FlightEdge[] | null;
+  reverseEdge: FlightEdge | null;
+  extraReverseEdges: FlightEdge[] | null;
 }
 
-function assignRouteLaneRanks(entries: readonly ValidEdgeEntry[], airportCount: number): void {
-  const byPair = new Map<number, ValidEdgeEntry | ValidEdgeEntry[]>();
-  const multiGroups: ValidEdgeEntry[][] = [];
-
-  for (const item of entries) {
-    const forward = item.originIdx <= item.destIdx;
-    const key = forward
-      ? item.originIdx * airportCount + item.destIdx
-      : item.destIdx * airportCount + item.originIdx;
-    const existing = byPair.get(key);
-    if (existing === undefined) {
-      byPair.set(key, item);
-    } else if (Array.isArray(existing)) {
-      existing.push(item);
-    } else {
-      const group: ValidEdgeEntry[] = [existing, item];
-      byPair.set(key, group);
-      multiGroups.push(group);
-    }
-  }
-
+function assignLaneRanksToGroups(multiGroups: readonly (readonly MutableCorridor[])[]): void {
   for (const siblings of multiGroups) {
-    const count = siblings.length;
+    const ordered = [...siblings].sort((a, b) => compareUtf16(a.airlineId, b.airlineId));
+    const count = ordered.length;
     for (let idx = 0; idx < count; idx += 1) {
-      const sibling = siblings[idx];
+      const sibling = ordered[idx];
       if (sibling === undefined) {
         continue;
       }
-      const baseRank = idx - (count - 1) / 2;
-      const dirSign = sibling.originIdx <= sibling.destIdx ? 1 : -1;
-      sibling.laneRank = baseRank === 0 ? 0 : baseRank * dirSign;
+      sibling.laneRank = idx - (count - 1) / 2;
     }
   }
+}
+
+function buildSingleEdgeCorridor(
+  id: string,
+  airlineId: string,
+  airlineName: string,
+  minAirportId: string,
+  maxAirportId: string,
+  startUnit: Vec3,
+  endUnit: Vec3,
+  omega: number,
+  isForward: boolean,
+  edge: FlightEdge,
+  edgeAcc: EdgeAccumulator | undefined,
+): MutableCorridor {
+  const scaledArch = ROUTE_ARCH_SLOPE * omega;
+  const archHeight = scaledArch < ROUTE_MAX_ARCH_HEIGHT ? scaledArch : ROUTE_MAX_ARCH_HEIGHT;
+  const originAirportId = isForward ? minAirportId : maxAirportId;
+  const destinationAirportId = isForward ? maxAirportId : minAirportId;
+  const leg = buildSingleEdgeLeg(originAirportId, destinationAirportId, edge, edgeAcc);
+  return {
+    id,
+    airlineId,
+    airlineName,
+    minAirportId,
+    maxAirportId,
+    startUnit,
+    endUnit,
+    distanceKm: omega * EARTH_RADIUS_KM,
+    angularSeparationRad: omega,
+    archHeight,
+    apexRadius: ROUTE_BASE_RADIUS + archHeight,
+    laneRank: 0,
+    forwardLeg: isForward ? leg : null,
+    reverseLeg: isForward ? null : leg,
+    cabinMask: leg.cabinMask,
+    seatsOffered: leg.seatsOffered,
+    passengersBoarded: leg.passengersBoarded,
+    localPassengers: leg.localPassengers,
+    connectingPassengers: leg.connectingPassengers,
+    roundTripPassengers: leg.roundTripPassengers,
+    oneWayPassengers: leg.oneWayPassengers,
+    passengersBySegment: leg.passengersBySegment,
+    loadFactor: leg.loadFactor,
+    revenue: leg.revenue,
+    spilledDemand: leg.spilledDemand,
+    colorHex: leg.colorHex,
+    cabins: leg.cabins,
+  };
+}
+
+function appendEdgeToMultiAcc(
+  acc: MultiEdgeCorridorAcc,
+  edge: FlightEdge,
+  isForward: boolean,
+): void {
+  if (isForward) {
+    if (acc.forwardEdge === null) {
+      acc.forwardEdge = edge;
+    } else if (acc.extraForwardEdges === null) {
+      acc.extraForwardEdges = [edge];
+    } else {
+      acc.extraForwardEdges.push(edge);
+    }
+  } else if (acc.reverseEdge === null) {
+    acc.reverseEdge = edge;
+  } else if (acc.extraReverseEdges === null) {
+    acc.extraReverseEdges = [edge];
+  } else {
+    acc.extraReverseEdges.push(edge);
+  }
+}
+
+function buildCorridorFromMultiAcc(
+  acc: MultiEdgeCorridorAcc,
+  airlineName: string,
+  laneRank: number,
+  edgeAccById: ReadonlyMap<string, EdgeAccumulator>,
+): MutableCorridor {
+  const scaledArch = ROUTE_ARCH_SLOPE * acc.omega;
+  const archHeight = scaledArch < ROUTE_MAX_ARCH_HEIGHT ? scaledArch : ROUTE_MAX_ARCH_HEIGHT;
+  const apexRadius = ROUTE_BASE_RADIUS + archHeight;
+  const distanceKm = acc.omega * EARTH_RADIUS_KM;
+
+  const forwardLeg =
+    acc.forwardEdge === null
+      ? null
+      : acc.extraForwardEdges === null
+        ? buildSingleEdgeLeg(
+            acc.minAirportId,
+            acc.maxAirportId,
+            acc.forwardEdge,
+            edgeAccById.get(acc.forwardEdge.id),
+          )
+        : buildMultiEdgeLeg(
+            acc.minAirportId,
+            acc.maxAirportId,
+            acc.forwardEdge,
+            acc.extraForwardEdges,
+            edgeAccById,
+          );
+  const reverseLeg =
+    acc.reverseEdge === null
+      ? null
+      : acc.extraReverseEdges === null
+        ? buildSingleEdgeLeg(
+            acc.maxAirportId,
+            acc.minAirportId,
+            acc.reverseEdge,
+            edgeAccById.get(acc.reverseEdge.id),
+          )
+        : buildMultiEdgeLeg(
+            acc.maxAirportId,
+            acc.minAirportId,
+            acc.reverseEdge,
+            acc.extraReverseEdges,
+            edgeAccById,
+          );
+
+  if (forwardLeg !== null && reverseLeg !== null) {
+    const cabins: Partial<Record<CabinClass, CabinSliceVM>> = {};
+    for (const cabin of CABIN_ORDER) {
+      const fwd = forwardLeg.cabins[cabin];
+      const rev = reverseLeg.cabins[cabin];
+      if (fwd !== undefined && rev !== undefined) {
+        cabins[cabin] = mergeTwoCabinSlices(fwd, rev);
+      } else if (fwd !== undefined) {
+        cabins[cabin] = fwd;
+      } else if (rev !== undefined) {
+        cabins[cabin] = rev;
+      }
+    }
+    const spilledDemand = forwardLeg.spilledDemand + reverseLeg.spilledDemand;
+    const loadFactor = Math.max(forwardLeg.loadFactor, reverseLeg.loadFactor);
+    return {
+      id: acc.id,
+      airlineId: acc.airlineId,
+      airlineName,
+      minAirportId: acc.minAirportId,
+      maxAirportId: acc.maxAirportId,
+      startUnit: acc.startUnit,
+      endUnit: acc.endUnit,
+      distanceKm,
+      angularSeparationRad: acc.omega,
+      archHeight,
+      apexRadius,
+      laneRank,
+      forwardLeg,
+      reverseLeg,
+      cabinMask: forwardLeg.cabinMask | reverseLeg.cabinMask,
+      seatsOffered: forwardLeg.seatsOffered + reverseLeg.seatsOffered,
+      passengersBoarded: forwardLeg.passengersBoarded + reverseLeg.passengersBoarded,
+      localPassengers: forwardLeg.localPassengers + reverseLeg.localPassengers,
+      connectingPassengers: forwardLeg.connectingPassengers + reverseLeg.connectingPassengers,
+      roundTripPassengers: forwardLeg.roundTripPassengers + reverseLeg.roundTripPassengers,
+      oneWayPassengers: forwardLeg.oneWayPassengers + reverseLeg.oneWayPassengers,
+      passengersBySegment: {
+        budget: forwardLeg.passengersBySegment.budget + reverseLeg.passengersBySegment.budget,
+        leisure: forwardLeg.passengersBySegment.leisure + reverseLeg.passengersBySegment.leisure,
+        business: forwardLeg.passengersBySegment.business + reverseLeg.passengersBySegment.business,
+        first: forwardLeg.passengersBySegment.first + reverseLeg.passengersBySegment.first,
+      },
+      loadFactor,
+      revenue: forwardLeg.revenue + reverseLeg.revenue,
+      spilledDemand,
+      colorHex: getRouteLoadColorHex(loadFactor, spilledDemand),
+      cabins,
+    };
+  }
+
+  const single = forwardLeg ?? reverseLeg;
+  if (single === null) {
+    throw new Error(`Corridor ${acc.id} has no flight edges.`);
+  }
+  return {
+    id: acc.id,
+    airlineId: acc.airlineId,
+    airlineName,
+    minAirportId: acc.minAirportId,
+    maxAirportId: acc.maxAirportId,
+    startUnit: acc.startUnit,
+    endUnit: acc.endUnit,
+    distanceKm,
+    angularSeparationRad: acc.omega,
+    archHeight,
+    apexRadius,
+    laneRank,
+    forwardLeg,
+    reverseLeg,
+    cabinMask: single.cabinMask,
+    seatsOffered: single.seatsOffered,
+    passengersBoarded: single.passengersBoarded,
+    localPassengers: single.localPassengers,
+    connectingPassengers: single.connectingPassengers,
+    roundTripPassengers: single.roundTripPassengers,
+    oneWayPassengers: single.oneWayPassengers,
+    passengersBySegment: single.passengersBySegment,
+    loadFactor: single.loadFactor,
+    revenue: single.revenue,
+    spilledDemand: single.spilledDemand,
+    colorHex: single.colorHex,
+    cabins: single.cabins,
+  };
 }
 
 function buildOdChordsData(
@@ -590,7 +1192,13 @@ export function buildGlobeViewModel(
 
   const rawEdges = world.demandInput.flightEdges;
   const sortedEdges = isSortedById(rawEdges) ? rawEdges : [...rawEdges].sort(compareEdgesById);
-  const validEntries: ValidEdgeEntry[] = [];
+  const airportCount = activeAirports.length;
+  const byPair = new Map<number, MutableCorridor | MutableCorridor[]>();
+  const multiGroups: MutableCorridor[][] = [];
+  const routes: MutableCorridor[] = [];
+  const routesById: Record<string, MutableCorridor> = {};
+  const firstEdgeByIndex: FlightEdge[] = [];
+  let multiEdgeById: Map<string, MultiEdgeCorridorAcc> | null = null;
 
   for (const edge of sortedEdges) {
     const originRecord = activeById.get(edge.originAirportId);
@@ -598,8 +1206,11 @@ export function buildGlobeViewModel(
     if (originRecord === undefined || destRecord === undefined) {
       continue;
     }
-    const startUnit = originRecord.unitPos;
-    const endUnit = destRecord.unitPos;
+    const isForward = originRecord.index < destRecord.index;
+    const minRecord = isForward ? originRecord : destRecord;
+    const maxRecord = isForward ? destRecord : originRecord;
+    const startUnit = minRecord.unitPos;
+    const endUnit = maxRecord.unitPos;
     const rawDot = startUnit.x * endUnit.x + startUnit.y * endUnit.y + startUnit.z * endUnit.z;
     const dot = rawDot < -1 ? -1 : rawDot > 1 ? 1 : rawDot;
     const omega = Math.acos(dot);
@@ -607,173 +1218,102 @@ export function buildGlobeViewModel(
       warnings.push(`Route ${edge.id} has coincident endpoints and was omitted from the map.`);
       continue;
     }
-    validEntries.push({
-      edge,
-      originIdx: originRecord.index,
-      destIdx: destRecord.index,
-      startUnit,
-      endUnit,
-      omega,
-      laneRank: 0,
-    });
-    originRecord.acc.routeCount += 1;
-    originRecord.acc.airlineIds.add(edge.airlineId);
-    destRecord.acc.routeCount += 1;
-    destRecord.acc.airlineIds.add(edge.airlineId);
-  }
 
-  assignRouteLaneRanks(validEntries, activeAirports.length);
-  const routes: RouteArcVM[] = [];
-  const routesById: Record<string, RouteArcVM> = {};
-  const zeroBySegment: Readonly<Record<PassengerSegment, number>> = {
-    budget: 0,
-    leisure: 0,
-    business: 0,
-    first: 0,
-  };
-
-  for (const item of validEntries) {
-    const { edge, startUnit, endUnit, omega, laneRank } = item;
-
-    const edgeAcc = edgeAccById.get(edge.id);
-    let cabinMask = 0;
-    const cabins: Partial<Record<CabinClass, CabinSliceVM>> = {};
-    let seatsOffered = 0;
-    let passengersBoarded = 0;
-    let localPassengers = 0;
-    let connectingPassengers = 0;
-    let roundTripPassengers = 0;
-    let oneWayPassengers = 0;
-    let passengersBySegment: Readonly<Record<PassengerSegment, number>> = zeroBySegment;
-    let revenue = 0;
-    let spilledDemand = 0;
-
-    if (edgeAcc !== undefined) {
-      let cabinCount = 0;
-      let singleSlice: CabinSliceVM | undefined;
-      let budget = 0;
-      let leisure = 0;
-      let business = 0;
-      let first = 0;
-
-      if (edgeAcc.economy !== undefined) {
-        const slice = toCabinSlice(edgeAcc.economy);
-        cabins.economy = slice;
-        cabinMask |= CABIN_BIT_MASK.economy;
-        cabinCount += 1;
-        singleSlice = slice;
-        seatsOffered += slice.seatsOffered;
-        passengersBoarded += slice.passengersBoarded;
-        localPassengers += slice.localPassengers;
-        connectingPassengers += slice.connectingPassengers;
-        roundTripPassengers += slice.roundTripPassengers;
-        oneWayPassengers += slice.oneWayPassengers;
-        budget += slice.passengersBySegment.budget;
-        leisure += slice.passengersBySegment.leisure;
-        business += slice.passengersBySegment.business;
-        first += slice.passengersBySegment.first;
-        revenue += slice.revenue;
-        spilledDemand += slice.spilledDemand;
-      }
-      if (edgeAcc.premiumEconomy !== undefined) {
-        const slice = toCabinSlice(edgeAcc.premiumEconomy);
-        cabins.premium_economy = slice;
-        cabinMask |= CABIN_BIT_MASK.premium_economy;
-        cabinCount += 1;
-        singleSlice = slice;
-        seatsOffered += slice.seatsOffered;
-        passengersBoarded += slice.passengersBoarded;
-        localPassengers += slice.localPassengers;
-        connectingPassengers += slice.connectingPassengers;
-        roundTripPassengers += slice.roundTripPassengers;
-        oneWayPassengers += slice.oneWayPassengers;
-        budget += slice.passengersBySegment.budget;
-        leisure += slice.passengersBySegment.leisure;
-        business += slice.passengersBySegment.business;
-        first += slice.passengersBySegment.first;
-        revenue += slice.revenue;
-        spilledDemand += slice.spilledDemand;
-      }
-      if (edgeAcc.business !== undefined) {
-        const slice = toCabinSlice(edgeAcc.business);
-        cabins.business = slice;
-        cabinMask |= CABIN_BIT_MASK.business;
-        cabinCount += 1;
-        singleSlice = slice;
-        seatsOffered += slice.seatsOffered;
-        passengersBoarded += slice.passengersBoarded;
-        localPassengers += slice.localPassengers;
-        connectingPassengers += slice.connectingPassengers;
-        roundTripPassengers += slice.roundTripPassengers;
-        oneWayPassengers += slice.oneWayPassengers;
-        budget += slice.passengersBySegment.budget;
-        leisure += slice.passengersBySegment.leisure;
-        business += slice.passengersBySegment.business;
-        first += slice.passengersBySegment.first;
-        revenue += slice.revenue;
-        spilledDemand += slice.spilledDemand;
-      }
-      if (edgeAcc.first !== undefined) {
-        const slice = toCabinSlice(edgeAcc.first);
-        cabins.first = slice;
-        cabinMask |= CABIN_BIT_MASK.first;
-        cabinCount += 1;
-        singleSlice = slice;
-        seatsOffered += slice.seatsOffered;
-        passengersBoarded += slice.passengersBoarded;
-        localPassengers += slice.localPassengers;
-        connectingPassengers += slice.connectingPassengers;
-        roundTripPassengers += slice.roundTripPassengers;
-        oneWayPassengers += slice.oneWayPassengers;
-        budget += slice.passengersBySegment.budget;
-        leisure += slice.passengersBySegment.leisure;
-        business += slice.passengersBySegment.business;
-        first += slice.passengersBySegment.first;
-        revenue += slice.revenue;
-        spilledDemand += slice.spilledDemand;
-      }
-
-      if (cabinCount === 1 && singleSlice !== undefined) {
-        passengersBySegment = singleSlice.passengersBySegment;
-      } else {
-        passengersBySegment = { budget, leisure, business, first };
+    const pairKey = minRecord.index * airportCount + maxRecord.index;
+    const existing = byPair.get(pairKey);
+    let corridor: MutableCorridor | undefined;
+    if (existing !== undefined) {
+      if (Array.isArray(existing)) {
+        for (const candidate of existing) {
+          if (candidate.airlineId === edge.airlineId) {
+            corridor = candidate;
+            break;
+          }
+        }
+      } else if (existing.airlineId === edge.airlineId) {
+        corridor = existing;
       }
     }
 
-    const loadFactor = seatsOffered > 0 ? passengersBoarded / seatsOffered : 0;
-    const scaledArch = ROUTE_ARCH_SLOPE * omega;
-    const archHeight = scaledArch < ROUTE_MAX_ARCH_HEIGHT ? scaledArch : ROUTE_MAX_ARCH_HEIGHT;
-    const airlineMeta = airlinesById[edge.airlineId];
-    const route: RouteArcVM = {
-      id: edge.id,
-      airlineId: edge.airlineId,
-      airlineName: airlineMeta !== undefined ? airlineMeta.name : edge.airlineId,
-      originAirportId: edge.originAirportId,
-      destinationAirportId: edge.destinationAirportId,
-      startUnit,
-      endUnit,
-      distanceKm: omega * EARTH_RADIUS_KM,
-      angularSeparationRad: omega,
-      archHeight,
-      apexRadius: ROUTE_BASE_RADIUS + archHeight,
-      laneRank,
-      cabinMask,
-      seatsOffered,
-      passengersBoarded,
-      localPassengers,
-      connectingPassengers,
-      roundTripPassengers,
-      oneWayPassengers,
-      passengersBySegment,
-      loadFactor,
-      revenue,
-      spilledDemand,
-      colorHex: getRouteLoadColorHex(loadFactor, spilledDemand),
-      cabins,
-    };
+    if (corridor === undefined) {
+      const corridorId = `${edge.airlineId}|${minRecord.airport.id}|${maxRecord.airport.id}`;
+      const airlineMeta = airlinesById[edge.airlineId];
+      const airlineName = airlineMeta !== undefined ? airlineMeta.name : edge.airlineId;
+      corridor = buildSingleEdgeCorridor(
+        corridorId,
+        edge.airlineId,
+        airlineName,
+        minRecord.airport.id,
+        maxRecord.airport.id,
+        startUnit,
+        endUnit,
+        omega,
+        isForward,
+        edge,
+        edgeAccById.get(edge.id),
+      );
+      routes.push(corridor);
+      routesById[corridorId] = corridor;
+      firstEdgeByIndex.push(edge);
+      if (existing === undefined) {
+        byPair.set(pairKey, corridor);
+      } else if (Array.isArray(existing)) {
+        existing.push(corridor);
+      } else {
+        const group: MutableCorridor[] = [existing, corridor];
+        byPair.set(pairKey, group);
+        multiGroups.push(group);
+      }
+      minRecord.acc.routeCount += 1;
+      minRecord.acc.airlineIds.add(edge.airlineId);
+      maxRecord.acc.routeCount += 1;
+      maxRecord.acc.airlineIds.add(edge.airlineId);
+      continue;
+    }
 
-    routes.push(route);
-    routesById[route.id] = route;
+    if (multiEdgeById === null) {
+      multiEdgeById = new Map<string, MultiEdgeCorridorAcc>();
+    }
+    let multiAcc = multiEdgeById.get(corridor.id);
+    if (multiAcc === undefined) {
+      const index = routes.indexOf(corridor);
+      const firstEdge = firstEdgeByIndex[index];
+      if (firstEdge === undefined) {
+        continue;
+      }
+      const firstIsForward = corridor.forwardLeg !== null;
+      multiAcc = {
+        index,
+        id: corridor.id,
+        airlineId: corridor.airlineId,
+        minAirportId: corridor.minAirportId,
+        maxAirportId: corridor.maxAirportId,
+        startUnit: corridor.startUnit,
+        endUnit: corridor.endUnit,
+        omega: corridor.angularSeparationRad,
+        forwardEdge: firstIsForward ? firstEdge : null,
+        extraForwardEdges: null,
+        reverseEdge: firstIsForward ? null : firstEdge,
+        extraReverseEdges: null,
+      };
+      multiEdgeById.set(corridor.id, multiAcc);
+    }
+    appendEdgeToMultiAcc(multiAcc, edge, isForward);
+  }
+
+  if (multiGroups.length > 0) {
+    assignLaneRanksToGroups(multiGroups);
+  }
+  if (multiEdgeById !== null) {
+    for (const multiAcc of multiEdgeById.values()) {
+      const prev = routes[multiAcc.index];
+      const laneRank = prev !== undefined ? prev.laneRank : 0;
+      const airlineMeta = airlinesById[multiAcc.airlineId];
+      const airlineName = airlineMeta !== undefined ? airlineMeta.name : multiAcc.airlineId;
+      const rebuilt = buildCorridorFromMultiAcc(multiAcc, airlineName, laneRank, edgeAccById);
+      routes[multiAcc.index] = rebuilt;
+      routesById[rebuilt.id] = rebuilt;
+    }
   }
 
   const airports: AirportNodeVM[] = [];
@@ -854,33 +1394,49 @@ export function buildGlobeViewModel(
   };
 }
 
-export function resolveRouteSlice(
-  route: RouteArcVM,
+function resolveSliceFromContainer(
+  item: RouteSliceMetrics & {
+    readonly cabins: Readonly<Partial<Record<CabinClass, CabinSliceVM>>>;
+  },
   cabinFilter: CabinClass | 'ALL',
 ): RouteSliceMetrics | null {
   if (cabinFilter === 'ALL') {
     return {
-      seatsOffered: route.seatsOffered,
-      passengersBoarded: route.passengersBoarded,
-      localPassengers: route.localPassengers,
-      connectingPassengers: route.connectingPassengers,
-      roundTripPassengers: route.roundTripPassengers,
-      oneWayPassengers: route.oneWayPassengers,
-      passengersBySegment: route.passengersBySegment,
-      loadFactor: route.loadFactor,
-      revenue: route.revenue,
-      spilledDemand: route.spilledDemand,
-      colorHex: route.colorHex,
+      seatsOffered: item.seatsOffered,
+      passengersBoarded: item.passengersBoarded,
+      localPassengers: item.localPassengers,
+      connectingPassengers: item.connectingPassengers,
+      roundTripPassengers: item.roundTripPassengers,
+      oneWayPassengers: item.oneWayPassengers,
+      passengersBySegment: item.passengersBySegment,
+      loadFactor: item.loadFactor,
+      revenue: item.revenue,
+      spilledDemand: item.spilledDemand,
+      colorHex: item.colorHex,
     };
   }
-  const slice = route.cabins[cabinFilter];
+  const slice = item.cabins[cabinFilter];
   if (slice === undefined) {
     return null;
   }
   return slice;
 }
 
-export function isRouteVisible(route: RouteArcVM, filters: GlobeFilters): boolean {
+export function resolveLegSlice(
+  leg: RouteLegVM,
+  cabinFilter: CabinClass | 'ALL',
+): RouteSliceMetrics | null {
+  return resolveSliceFromContainer(leg, cabinFilter);
+}
+
+export function resolveRouteSlice(
+  route: RouteCorridorVM,
+  cabinFilter: CabinClass | 'ALL',
+): RouteSliceMetrics | null {
+  return resolveSliceFromContainer(route, cabinFilter);
+}
+
+export function isRouteVisible(route: RouteCorridorVM, filters: GlobeFilters): boolean {
   if (filters.airlineId !== 'ALL' && route.airlineId !== filters.airlineId) {
     return false;
   }
@@ -895,9 +1451,9 @@ export function isRouteVisible(route: RouteArcVM, filters: GlobeFilters): boolea
 }
 
 export function filterVisibleRoutes(
-  routes: readonly RouteArcVM[],
+  routes: readonly RouteCorridorVM[],
   filters: GlobeFilters,
-): readonly RouteArcVM[] {
+): readonly RouteCorridorVM[] {
   return routes.filter((route) => isRouteVisible(route, filters));
 }
 

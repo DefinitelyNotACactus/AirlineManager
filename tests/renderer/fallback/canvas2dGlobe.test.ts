@@ -1,12 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { resolveDemandTurn } from '@/engine';
+import {
+  resolveDemandTurn,
+  type DemandSnapshot,
+  type FlightCabinSnapshot,
+  type FlightEdge,
+  type ResolvedWorld,
+} from '@/engine';
 import { resolveDiskWorld } from '@tests/helpers/loadDiskDataset';
 import {
   CANVAS2D_CLICK_DRAG_THRESHOLD_PX,
   createCanvas2DGlobe,
 } from '@/renderer/fallback/canvas2dGlobe';
 import { projectPoint } from '@/renderer/math/cameraMath';
-import { colorHexToCss } from '@/renderer/math/colors';
+import { colorHexToCss, getRouteLoadColorHex } from '@/renderer/math/colors';
 import { latLonToUnitVec3 } from '@/renderer/math/spherical';
 import type { WorldBordersData } from '@/renderer/shared/worldBorders';
 import {
@@ -25,11 +31,18 @@ interface FakeGradient {
   addColorStop(offset: number, color: string): void;
 }
 
+interface RecordedStroke {
+  readonly strokeStyle: string | FakeGradient;
+  readonly lineWidth: number;
+  readonly globalAlpha: number;
+}
+
 interface Mock2DContextHarness {
   readonly ctx: CanvasRenderingContext2D;
   readonly fillStyles: string[];
   readonly strokeStyles: string[];
   readonly lineWidths: number[];
+  readonly strokes: RecordedStroke[];
   readonly gradients: FakeGradient[];
   readonly transformCalls: Array<readonly [number, number, number, number, number, number]>;
   readonly fillRectCalls: Array<readonly [number, number, number, number]>;
@@ -53,6 +66,7 @@ function createMock2DContext(): Mock2DContextHarness {
   const fillStyles: string[] = [];
   const strokeStyles: string[] = [];
   const lineWidths: number[] = [];
+  const strokes: RecordedStroke[] = [];
   const gradients: FakeGradient[] = [];
   const transformCalls: Array<readonly [number, number, number, number, number, number]> = [];
   const fillRectCalls: Array<readonly [number, number, number, number]> = [];
@@ -124,6 +138,11 @@ function createMock2DContext(): Mock2DContextHarness {
     },
     stroke: () => {
       counts.stroke += 1;
+      strokes.push({
+        strokeStyle: currentStrokeStyle,
+        lineWidth: currentLineWidth,
+        globalAlpha: ctx.globalAlpha,
+      });
     },
     fill: () => {
       counts.fill += 1;
@@ -155,6 +174,7 @@ function createMock2DContext(): Mock2DContextHarness {
     fillStyles,
     strokeStyles,
     lineWidths,
+    strokes,
     gradients,
     transformCalls,
     fillRectCalls,
@@ -164,6 +184,7 @@ function createMock2DContext(): Mock2DContextHarness {
       fillStyles.length = 0;
       strokeStyles.length = 0;
       lineWidths.length = 0;
+      strokes.length = 0;
       gradients.length = 0;
       transformCalls.length = 0;
       fillRectCalls.length = 0;
@@ -982,7 +1003,7 @@ describe('Canvas2DGlobe', () => {
     });
     expect(selected[1]).toBeNull();
 
-    const originAirport = vm.airportsById[route.originAirportId];
+    const originAirport = vm.airportsById[route.minAirportId];
     if (originAirport !== undefined) {
       const originCamera: CameraState = {
         lat: originAirport.lat,
@@ -1420,6 +1441,340 @@ describe('Canvas2DGlobe', () => {
     canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 100000, cancelable: true }));
     raf.flushAll(16);
     expect(mock2d.arcRadii.some((r) => Math.abs(r - 600 * 0.36 * 0.72) < 1e-6)).toBe(true);
+
+    globe.dispose();
+  });
+
+  it('strokes each bidirectional corridor once with volume-scaled width, bottleneck color, and airport adjacency', () => {
+    const { host, canvas, mock2d } = createHost(800, 600);
+    const raf = createRafController();
+    const baseWorld = resolveDiskWorld(0);
+    const apA = baseWorld.demandInput.airports.find((a) => a.active);
+    const apB = baseWorld.demandInput.airports.find((a) => a.active && a.id !== apA?.id);
+    const apC = baseWorld.demandInput.airports.find(
+      (a) => a.active && a.id !== apA?.id && a.id !== apB?.id,
+    );
+    if (apA === undefined || apB === undefined || apC === undefined) {
+      throw new Error('Expected at least three active airports.');
+    }
+
+    const makeEdge = (
+      id: string,
+      originAirportId: string,
+      destinationAirportId: string,
+      airlineId: string,
+    ): FlightEdge => ({
+      id,
+      airlineId,
+      originAirportId,
+      destinationAirportId,
+      frequencyPerTurn: 14,
+      flightMinutes: 120,
+      reliability: 0.9,
+      groundQuality: 0.8,
+      cabins: [{ cabin: 'economy', seatsOffered: 100, fare: 100, quality: 0.7 }],
+    });
+
+    const makeCabin = (
+      flightEdgeId: string,
+      originAirportId: string,
+      destinationAirportId: string,
+      airlineId: string,
+      seatsOffered: number,
+      passengersBoarded: number,
+      spilledDemand: number,
+    ): FlightCabinSnapshot => ({
+      flightEdgeId,
+      airlineId,
+      originAirportId,
+      destinationAirportId,
+      cabin: 'economy',
+      seatsOffered,
+      passengersBoarded,
+      localPassengers: passengersBoarded,
+      connectingPassengers: 0,
+      roundTripPassengers: passengersBoarded,
+      oneWayPassengers: 0,
+      passengersBySegment: { budget: passengersBoarded, leisure: 0, business: 0, first: 0 },
+      loadFactor: seatsOffered > 0 ? passengersBoarded / seatsOffered : 0,
+      revenue: passengersBoarded * 100,
+      spilledDemand,
+    });
+
+    const buildVm = (
+      edges: readonly FlightEdge[],
+      cabins: readonly FlightCabinSnapshot[],
+    ): GlobeViewModel => {
+      const world: ResolvedWorld = {
+        ...baseWorld,
+        demandInput: { ...baseWorld.demandInput, flightEdges: edges },
+      };
+      const snapshot: DemandSnapshot = {
+        flightCabins: cabins,
+        odMarkets: [],
+        regionAirlines: [],
+        diagnostics: {
+          totalSystemPotentialDemand: 0,
+          reachablePotentialDemand: 0,
+          evaluatedOdPairs: 0,
+          reachablePaths: 0,
+          candidateItineraries: 0,
+          iterationsRun: 0,
+          residualSpill: 0,
+          totalBoardedTrips: 0,
+          totalDoNotFlyDemand: 0,
+        },
+      };
+      return buildGlobeViewModel(world, snapshot, 0);
+    };
+
+    const lowVm = buildVm(
+      [makeEdge('e-ab', apA.id, apB.id, 'AZ')],
+      [makeCabin('e-ab', apA.id, apB.id, 'AZ', 4_000, 1_600, 0)],
+    );
+    const biVm = buildVm(
+      [makeEdge('e-ab', apA.id, apB.id, 'AZ'), makeEdge('e-ba', apB.id, apA.id, 'AZ')],
+      [
+        makeCabin('e-ab', apA.id, apB.id, 'AZ', 6_000, 2_400, 0),
+        makeCabin('e-ba', apB.id, apA.id, 'AZ', 10_000, 9_500, 10),
+      ],
+    );
+    expect(biVm.routes).toHaveLength(1);
+    const corridor = biVm.routes[0];
+    if (corridor === undefined) {
+      throw new Error('Expected single bidirectional corridor.');
+    }
+
+    const globe = createCanvas2DGlobe(host, {
+      canvas,
+      initialCamera: { lat: (apA.lat + apB.lat) * 0.5, lon: (apA.lon + apB.lon) * 0.5, zoom: 1.5 },
+      bordersData: buildSampleBorders(),
+      reducedMotion: true,
+      requestAnimationFrame: raf.requestAnimationFrame,
+      cancelAnimationFrame: raf.cancelAnimationFrame,
+      now: raf.now,
+    });
+
+    const renderRouteStrokes = (vm: GlobeViewModel, state: GlobeRenderState): RecordedStroke[] => {
+      globe.setViewModel(vm);
+      globe.setRenderState(
+        createDefaultRenderState({
+          ...state,
+          visibility: {
+            atmosphere: false,
+            borders: false,
+            catchments: false,
+            odDemand: false,
+            airports: false,
+            routes: true,
+          },
+        }),
+      );
+      mock2d.reset();
+      raf.flushNext(16);
+      return mock2d.strokes.slice(1);
+    };
+
+    const lowStrokes = renderRouteStrokes(lowVm, createDefaultRenderState());
+    expect(lowStrokes).toHaveLength(1);
+    expect(lowStrokes[0]?.lineWidth).toBeCloseTo(1.2 + (4_000 / 20_000) * 1.4, 5);
+    expect(lowStrokes[0]?.globalAlpha).toBeCloseTo(0.78, 5);
+
+    const biStrokes = renderRouteStrokes(biVm, createDefaultRenderState());
+    expect(biStrokes).toHaveLength(1);
+    const baseBiWidth = 1.2 + (16_000 / 20_000) * 1.4;
+    expect(biStrokes[0]?.lineWidth).toBeCloseTo(baseBiWidth, 5);
+    expect(biStrokes[0]?.lineWidth).toBeGreaterThan(lowStrokes[0]?.lineWidth ?? 0);
+    expect(biStrokes[0]?.globalAlpha).toBeCloseTo(0.92, 5);
+    expect(biStrokes[0]?.strokeStyle).toBe(colorHexToCss(getRouteLoadColorHex(0.95, 10)));
+
+    const adjSelectedMin = renderRouteStrokes(
+      biVm,
+      createDefaultRenderState({ selected: { type: 'airport', id: corridor.minAirportId } }),
+    );
+    expect(adjSelectedMin[0]?.lineWidth).toBeCloseTo(baseBiWidth + 0.5, 5);
+    expect(adjSelectedMin[0]?.globalAlpha).toBeCloseTo(0.92, 5);
+
+    const adjSelectedMax = renderRouteStrokes(
+      biVm,
+      createDefaultRenderState({ selected: { type: 'airport', id: corridor.maxAirportId } }),
+    );
+    expect(adjSelectedMax[0]?.lineWidth).toBeCloseTo(baseBiWidth + 0.5, 5);
+    expect(adjSelectedMax[0]?.globalAlpha).toBeCloseTo(0.92, 5);
+
+    const adjHovered = renderRouteStrokes(
+      biVm,
+      createDefaultRenderState({ hovered: { type: 'airport', id: corridor.minAirportId } }),
+    );
+    expect(adjHovered[0]?.lineWidth).toBeCloseTo(baseBiWidth + 0.3, 5);
+    expect(adjHovered[0]?.globalAlpha).toBeCloseTo(0.88, 5);
+
+    const dimmed = renderRouteStrokes(
+      biVm,
+      createDefaultRenderState({ selected: { type: 'airport', id: apC.id } }),
+    );
+    expect(dimmed[0]?.lineWidth).toBeCloseTo(1.2, 5);
+    expect(dimmed[0]?.globalAlpha).toBeCloseTo(0.28, 5);
+
+    const selectedRoute = renderRouteStrokes(
+      biVm,
+      createDefaultRenderState({ selected: { type: 'route', id: corridor.id } }),
+    );
+    expect(selectedRoute[0]?.lineWidth).toBeCloseTo(baseBiWidth + 1.4, 5);
+    expect(selectedRoute[0]?.globalAlpha).toBeCloseTo(1, 5);
+
+    const hoveredRoute = renderRouteStrokes(
+      biVm,
+      createDefaultRenderState({ hovered: { type: 'route', id: corridor.id } }),
+    );
+    expect(hoveredRoute[0]?.lineWidth).toBeCloseTo(baseBiWidth + 0.8, 5);
+    expect(hoveredRoute[0]?.globalAlpha).toBeCloseTo(0.96, 5);
+
+    globe.dispose();
+  });
+
+  it('uses bottleneck loadFactor color without spill, caps width at 20k seats, and highlights hovered maxAirportId', () => {
+    const { host, canvas, mock2d } = createHost(800, 600);
+    const raf = createRafController();
+    const baseWorld = resolveDiskWorld(0);
+    const apA = baseWorld.demandInput.airports.find((a) => a.active);
+    const apB = baseWorld.demandInput.airports.find((a) => a.active && a.id !== apA?.id);
+    if (apA === undefined || apB === undefined) {
+      throw new Error('Expected at least two active airports.');
+    }
+
+    const world: ResolvedWorld = {
+      ...baseWorld,
+      demandInput: {
+        ...baseWorld.demandInput,
+        flightEdges: [
+          {
+            id: 'e-ab',
+            airlineId: 'AZ',
+            originAirportId: apA.id,
+            destinationAirportId: apB.id,
+            frequencyPerTurn: 14,
+            flightMinutes: 120,
+            reliability: 0.9,
+            groundQuality: 0.8,
+            cabins: [{ cabin: 'economy', seatsOffered: 100, fare: 100, quality: 0.7 }],
+          },
+          {
+            id: 'e-ba',
+            airlineId: 'AZ',
+            originAirportId: apB.id,
+            destinationAirportId: apA.id,
+            frequencyPerTurn: 14,
+            flightMinutes: 120,
+            reliability: 0.9,
+            groundQuality: 0.8,
+            cabins: [{ cabin: 'economy', seatsOffered: 100, fare: 100, quality: 0.7 }],
+          },
+        ],
+      },
+    };
+    const snapshot: DemandSnapshot = {
+      flightCabins: [
+        {
+          flightEdgeId: 'e-ab',
+          airlineId: 'AZ',
+          originAirportId: apA.id,
+          destinationAirportId: apB.id,
+          cabin: 'economy',
+          seatsOffered: 15_000,
+          passengersBoarded: 6_000,
+          localPassengers: 6_000,
+          connectingPassengers: 0,
+          roundTripPassengers: 6_000,
+          oneWayPassengers: 0,
+          passengersBySegment: { budget: 6_000, leisure: 0, business: 0, first: 0 },
+          loadFactor: 0.4,
+          revenue: 600_000,
+          spilledDemand: 0,
+        },
+        {
+          flightEdgeId: 'e-ba',
+          airlineId: 'AZ',
+          originAirportId: apB.id,
+          destinationAirportId: apA.id,
+          cabin: 'economy',
+          seatsOffered: 15_000,
+          passengersBoarded: 14_250,
+          localPassengers: 14_250,
+          connectingPassengers: 0,
+          roundTripPassengers: 14_250,
+          oneWayPassengers: 0,
+          passengersBySegment: { budget: 14_250, leisure: 0, business: 0, first: 0 },
+          loadFactor: 0.95,
+          revenue: 1_425_000,
+          spilledDemand: 0,
+        },
+      ],
+      odMarkets: [],
+      regionAirlines: [],
+      diagnostics: {
+        totalSystemPotentialDemand: 0,
+        reachablePotentialDemand: 0,
+        evaluatedOdPairs: 0,
+        reachablePaths: 0,
+        candidateItineraries: 0,
+        iterationsRun: 0,
+        residualSpill: 0,
+        totalBoardedTrips: 0,
+        totalDoNotFlyDemand: 0,
+      },
+    };
+    const vm = buildGlobeViewModel(world, snapshot, 0);
+    const corridor = vm.routes[0];
+    if (corridor === undefined) {
+      throw new Error('Expected single bidirectional corridor.');
+    }
+
+    const globe = createCanvas2DGlobe(host, {
+      canvas,
+      initialCamera: { lat: (apA.lat + apB.lat) * 0.5, lon: (apA.lon + apB.lon) * 0.5, zoom: 1.5 },
+      bordersData: buildSampleBorders(),
+      reducedMotion: true,
+      requestAnimationFrame: raf.requestAnimationFrame,
+      cancelAnimationFrame: raf.cancelAnimationFrame,
+      now: raf.now,
+    });
+
+    const renderRouteStrokes = (state: GlobeRenderState): RecordedStroke[] => {
+      globe.setViewModel(vm);
+      globe.setRenderState(
+        createDefaultRenderState({
+          ...state,
+          visibility: {
+            atmosphere: false,
+            borders: false,
+            catchments: false,
+            odDemand: false,
+            airports: false,
+            routes: true,
+          },
+        }),
+      );
+      mock2d.reset();
+      raf.flushNext(16);
+      return mock2d.strokes.slice(1);
+    };
+
+    const baseStrokes = renderRouteStrokes(createDefaultRenderState());
+    expect(baseStrokes).toHaveLength(1);
+    expect(baseStrokes[0]?.lineWidth).toBeCloseTo(1.2 + 1.4, 5);
+    expect(baseStrokes[0]?.globalAlpha).toBeCloseTo(0.78, 5);
+
+    const expectedBottleneckCss = colorHexToCss(getRouteLoadColorHex(0.95, 0));
+    const weightedWrongCss = colorHexToCss(getRouteLoadColorHex((6_000 + 14_250) / 30_000, 0));
+    expect(expectedBottleneckCss).not.toBe(weightedWrongCss);
+    expect(baseStrokes[0]?.strokeStyle).toBe(expectedBottleneckCss);
+
+    const hoveredMax = renderRouteStrokes(
+      createDefaultRenderState({ hovered: { type: 'airport', id: corridor.maxAirportId } }),
+    );
+    expect(hoveredMax[0]?.lineWidth).toBeCloseTo(1.2 + 1.4 + 0.3, 5);
+    expect(hoveredMax[0]?.globalAlpha).toBeCloseTo(0.88, 5);
 
     globe.dispose();
   });

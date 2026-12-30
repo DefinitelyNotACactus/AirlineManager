@@ -1,13 +1,15 @@
 import { createMemo, For, Show, type JSX } from 'solid-js';
-import type { PassengerSegment } from '@/engine';
+import { CABIN_CLASSES, compareUtf16, type PassengerSegment } from '@/engine';
 import type {
   AirportNodeVM,
+  CabinSliceVM,
   GlobeFilters,
   GlobeViewModel,
-  RouteArcVM,
+  RouteCorridorVM,
+  RouteLegVM,
   SelectionEntity,
 } from '@/renderer/types';
-import { isRouteVisible, resolveRouteSlice } from '@/renderer/viewModel';
+import { isRouteVisible, resolveLegSlice, type RouteSliceMetrics } from '@/renderer/viewModel';
 import {
   formatCabinLabel,
   formatCurrency,
@@ -16,9 +18,206 @@ import {
   formatPercent,
   formatSegmentLabel,
 } from '@/ui/formatters';
-import { HIDDEN_BY_FILTERS_NOTICE, PURE_AIRSIDE_HUB_NOTICE } from '@/ui/hudCopy';
+import {
+  HIDDEN_BY_FILTERS_NOTICE,
+  NO_SERVICE_IN_CABIN_NOTICE,
+  PURE_AIRSIDE_HUB_NOTICE,
+} from '@/ui/hudCopy';
 
 const SEGMENT_KEYS: readonly PassengerSegment[] = ['budget', 'leisure', 'business', 'first'];
+
+interface ServedConnectionRow {
+  readonly corridor: RouteCorridorVM;
+  readonly partnerAirportId: string;
+  readonly outboundLeg: RouteLegVM | null;
+  readonly inboundLeg: RouteLegVM | null;
+}
+
+interface CorridorLegEntry {
+  readonly leg: RouteLegVM;
+  readonly slice: RouteSliceMetrics | null;
+}
+
+function getOrderedLegCabins(leg: RouteLegVM): readonly CabinSliceVM[] {
+  const result: CabinSliceVM[] = [];
+  for (const cabin of CABIN_CLASSES) {
+    const slice = leg.cabins[cabin];
+    if (slice !== undefined) {
+      result.push(slice);
+    }
+  }
+  return result;
+}
+
+function getStructuralCorridorHeading(corridor: RouteCorridorVM): string {
+  if (corridor.forwardLeg !== null && corridor.reverseLeg !== null) {
+    return `${corridor.minAirportId} ↔ ${corridor.maxAirportId}`;
+  }
+  const singleLeg = corridor.forwardLeg ?? corridor.reverseLeg;
+  if (singleLeg !== null) {
+    return `${singleLeg.originAirportId} → ${singleLeg.destinationAirportId}`;
+  }
+  return `${corridor.minAirportId} ↔ ${corridor.maxAirportId}`;
+}
+
+function isOneWayCorridor(corridor: RouteCorridorVM): boolean {
+  return corridor.forwardLeg === null || corridor.reverseLeg === null;
+}
+
+function ConnectionLegSummary(props: { label: string; leg: RouteLegVM | null }): JSX.Element {
+  return (
+    <div class="min-w-0 rounded border border-slate-800/80 bg-slate-950/60 px-2 py-1">
+      <p class="text-[9px] font-semibold tracking-wide text-slate-400 uppercase">{props.label}</p>
+      <Show when={props.leg} fallback={<p class="font-mono text-[10px] text-slate-500">—</p>}>
+        {(leg) => (
+          <div class="font-mono text-[10px] leading-tight text-slate-200 tabular-nums">
+            <p class="break-words">
+              {formatInteger(leg().passengersBoarded)}/{formatInteger(leg().seatsOffered)} ·{' '}
+              {formatPercent(leg().loadFactor)}
+            </p>
+            <Show when={leg().spilledDemand > 0}>
+              <p class="text-[9px] text-rose-300">{formatInteger(leg().spilledDemand)} spill</p>
+            </Show>
+          </div>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+function CorridorLegCard(props: {
+  leg: RouteLegVM;
+  slice: RouteSliceMetrics;
+  showPerCabin: boolean;
+}): JSX.Element {
+  const cabinSlices = createMemo(() => (props.showPerCabin ? getOrderedLegCabins(props.leg) : []));
+
+  return (
+    <div
+      data-testid={`corridor-leg-${props.leg.originAirportId}-${props.leg.destinationAirportId}`}
+      class="space-y-2.5 rounded-lg border border-slate-800 bg-slate-900/50 p-2.5"
+    >
+      <h3 class="font-mono text-xs font-semibold text-white">
+        {props.leg.originAirportId} → {props.leg.destinationAirportId}
+      </h3>
+
+      <dl class="grid grid-cols-2 gap-2">
+        <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+          <dt class="text-[10px] text-slate-400 uppercase">Seats Offered</dt>
+          <dd class="mt-0.5 font-mono font-semibold text-white tabular-nums">
+            {formatInteger(props.slice.seatsOffered)}
+          </dd>
+        </div>
+        <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+          <dt class="text-[10px] text-slate-400 uppercase">Boarded</dt>
+          <dd class="mt-0.5 font-mono font-semibold text-sky-300 tabular-nums">
+            {formatInteger(props.slice.passengersBoarded)}
+          </dd>
+        </div>
+        <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+          <dt class="text-[10px] text-slate-400 uppercase">Load Factor</dt>
+          <dd class="mt-0.5 font-mono font-semibold text-white tabular-nums">
+            {formatPercent(props.slice.loadFactor)}
+          </dd>
+        </div>
+        <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+          <dt class="text-[10px] text-slate-400 uppercase">Revenue</dt>
+          <dd class="mt-0.5 font-mono font-semibold text-emerald-300 tabular-nums">
+            {formatCurrency(props.slice.revenue)}
+          </dd>
+        </div>
+        <div class="col-span-2 rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+          <dt class="text-[10px] text-slate-400 uppercase">Spilled Demand</dt>
+          <dd
+            class={`mt-0.5 font-mono font-semibold tabular-nums ${
+              props.slice.spilledDemand > 0 ? 'text-rose-300' : 'text-slate-200'
+            }`}
+          >
+            {formatInteger(props.slice.spilledDemand)}
+          </dd>
+        </div>
+      </dl>
+
+      <div class="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
+        <h4 class="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+          Passenger Mix
+        </h4>
+        <div class="mt-1.5 grid grid-cols-2 gap-1.5 text-[11px]">
+          <p class="text-slate-300">
+            Local:{' '}
+            <span class="font-mono font-semibold text-white tabular-nums">
+              {formatInteger(props.slice.localPassengers)}
+            </span>
+          </p>
+          <p class="text-slate-300">
+            Connecting:{' '}
+            <span class="font-mono font-semibold text-white tabular-nums">
+              {formatInteger(props.slice.connectingPassengers)}
+            </span>
+          </p>
+          <p class="text-slate-300">
+            Round-Trip:{' '}
+            <span class="font-mono font-semibold text-white tabular-nums">
+              {formatInteger(props.slice.roundTripPassengers)}
+            </span>
+          </p>
+          <p class="text-slate-300">
+            One-Way:{' '}
+            <span class="font-mono font-semibold text-white tabular-nums">
+              {formatInteger(props.slice.oneWayPassengers)}
+            </span>
+          </p>
+        </div>
+      </div>
+
+      <div class="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
+        <h4 class="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+          By Segment
+        </h4>
+        <ul class="mt-1.5 space-y-1">
+          <For each={SEGMENT_KEYS}>
+            {(segment) => (
+              <li class="flex items-center justify-between text-[11px]">
+                <span class="text-slate-300">{formatSegmentLabel(segment)}</span>
+                <span class="font-mono font-semibold text-white tabular-nums">
+                  {formatInteger(props.slice.passengersBySegment[segment])}
+                </span>
+              </li>
+            )}
+          </For>
+        </ul>
+      </div>
+
+      <Show when={cabinSlices().length > 0}>
+        <div class="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
+          <h4 class="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+            By Cabin
+          </h4>
+          <ul class="mt-1.5 space-y-1.5">
+            <For each={cabinSlices()}>
+              {(cabinSlice) => (
+                <li class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px]">
+                  <span class="text-slate-300">{formatCabinLabel(cabinSlice.cabin)}</span>
+                  <span class="font-mono text-[10px] text-slate-100 tabular-nums">
+                    {formatInteger(cabinSlice.passengersBoarded)}/
+                    {formatInteger(cabinSlice.seatsOffered)} ·{' '}
+                    {formatPercent(cabinSlice.loadFactor)} · {formatCurrency(cabinSlice.revenue)}
+                    <Show when={cabinSlice.spilledDemand > 0}>
+                      <span class="text-rose-300">
+                        {' '}
+                        · {formatInteger(cabinSlice.spilledDemand)} spill
+                      </span>
+                    </Show>
+                  </span>
+                </li>
+              )}
+            </For>
+          </ul>
+        </div>
+      </Show>
+    </div>
+  );
+}
 
 export interface InspectorDrawerProps {
   viewModel: GlobeViewModel;
@@ -26,7 +225,7 @@ export interface InspectorDrawerProps {
   selected: SelectionEntity | null;
   onSelect: (entity: SelectionEntity | null) => void;
   onFocusAirport: (airport: AirportNodeVM) => void;
-  onFocusRoute: (route: RouteArcVM) => void;
+  onFocusRoute: (route: RouteCorridorVM) => void;
 }
 
 export function InspectorDrawer(props: InspectorDrawerProps): JSX.Element {
@@ -38,7 +237,7 @@ export function InspectorDrawer(props: InspectorDrawerProps): JSX.Element {
     return props.viewModel.airportsById[entity.id] ?? null;
   });
 
-  const selectedRoute = createMemo<RouteArcVM | null>(() => {
+  const selectedRoute = createMemo<RouteCorridorVM | null>(() => {
     const entity = props.selected;
     if (entity === null || entity.type !== 'route') {
       return null;
@@ -46,23 +245,63 @@ export function InspectorDrawer(props: InspectorDrawerProps): JSX.Element {
     return props.viewModel.routesById[entity.id] ?? null;
   });
 
-  const servedRoutes = createMemo<readonly RouteArcVM[]>(() => {
+  const servedConnections = createMemo<readonly ServedConnectionRow[]>(() => {
     const airport = selectedAirport();
     if (airport === null) {
       return [];
     }
-    return props.viewModel.routes.filter(
-      (route) => route.originAirportId === airport.id || route.destinationAirportId === airport.id,
-    );
+    const rows: ServedConnectionRow[] = [];
+    for (const corridor of props.viewModel.routes) {
+      if (corridor.minAirportId === airport.id) {
+        rows.push({
+          corridor,
+          partnerAirportId: corridor.maxAirportId,
+          outboundLeg: corridor.forwardLeg,
+          inboundLeg: corridor.reverseLeg,
+        });
+      } else if (corridor.maxAirportId === airport.id) {
+        rows.push({
+          corridor,
+          partnerAirportId: corridor.minAirportId,
+          outboundLeg: corridor.reverseLeg,
+          inboundLeg: corridor.forwardLeg,
+        });
+      }
+    }
+    rows.sort((a, b) => {
+      const partnerDiff = compareUtf16(a.partnerAirportId, b.partnerAirportId);
+      if (partnerDiff !== 0) {
+        return partnerDiff;
+      }
+      return compareUtf16(a.corridor.airlineId, b.corridor.airlineId);
+    });
+    return rows;
   });
 
-  const activeRouteSlice = createMemo(() => {
+  const corridorLegEntries = createMemo<readonly CorridorLegEntry[]>(() => {
     const route = selectedRoute();
     if (route === null) {
-      return null;
+      return [];
     }
-    return resolveRouteSlice(route, props.filters.cabinClass);
+    const entries: CorridorLegEntry[] = [];
+    if (route.forwardLeg !== null) {
+      entries.push({
+        leg: route.forwardLeg,
+        slice: resolveLegSlice(route.forwardLeg, props.filters.cabinClass),
+      });
+    }
+    if (route.reverseLeg !== null) {
+      entries.push({
+        leg: route.reverseLeg,
+        slice: resolveLegSlice(route.reverseLeg, props.filters.cabinClass),
+      });
+    }
+    return entries;
   });
+
+  const hasMatchingCorridorLeg = createMemo(() =>
+    corridorLegEntries().some((entry) => entry.slice !== null),
+  );
 
   const routeIsHidden = createMemo(() => {
     const route = selectedRoute();
@@ -250,30 +489,31 @@ export function InspectorDrawer(props: InspectorDrawerProps): JSX.Element {
 
               <section>
                 <h3 class="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                  Served Routes ({servedRoutes().length})
+                  Served Connections ({servedConnections().length})
                 </h3>
-                <ul class="mt-1.5 space-y-1">
-                  <For each={servedRoutes()}>
-                    {(route) => (
+                <ul class="mt-1.5 space-y-1.5">
+                  <For each={servedConnections()}>
+                    {(row) => (
                       <li>
                         <button
                           type="button"
                           onClick={() => {
-                            props.onSelect({ type: 'route', id: route.id });
+                            props.onSelect({ type: 'route', id: row.corridor.id });
                           }}
-                          class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-2.5 py-1.5 text-left transition-colors hover:border-sky-400/40 hover:bg-slate-800/80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-300"
+                          class="w-full cursor-pointer rounded-lg border border-slate-800 bg-slate-900/60 px-2.5 py-2 text-left transition-colors hover:border-sky-400/40 hover:bg-slate-800/80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-300"
                         >
-                          <span class="min-w-0">
+                          <div class="flex items-center justify-between gap-2">
                             <span class="font-mono font-semibold text-white">
-                              {route.originAirportId} → {route.destinationAirportId}
+                              {row.partnerAirportId}
                             </span>
-                            <span class="block truncate text-[10px] text-slate-400">
-                              {route.airlineName}
+                            <span class="truncate text-[10px] text-slate-400">
+                              {row.corridor.airlineName}
                             </span>
-                          </span>
-                          <span class="shrink-0 font-mono text-[11px] text-sky-300 tabular-nums">
-                            {formatPercent(route.loadFactor)}
-                          </span>
+                          </div>
+                          <div class="mt-1.5 grid grid-cols-2 gap-1.5">
+                            <ConnectionLegSummary label="DEP →" leg={row.outboundLeg} />
+                            <ConnectionLegSummary label="← ARR" leg={row.inboundLeg} />
+                          </div>
                         </button>
                       </li>
                     )}
@@ -292,9 +532,16 @@ export function InspectorDrawer(props: InspectorDrawerProps): JSX.Element {
                   <span class="text-[10px] font-medium tracking-wide text-slate-400 uppercase">
                     Route · {formatCabinLabel(props.filters.cabinClass)}
                   </span>
-                  <h2 class="mt-0.5 font-mono text-sm font-bold text-white">
-                    {route().originAirportId} → {route().destinationAirportId}
-                  </h2>
+                  <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <h2 class="font-mono text-sm font-bold text-white">
+                      {getStructuralCorridorHeading(route())}
+                    </h2>
+                    <Show when={isOneWayCorridor(route())}>
+                      <span class="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                        One-way
+                      </span>
+                    </Show>
+                  </div>
                   <p class="text-[11px] text-slate-400">
                     {route().airlineName} · {formatDistanceKm(route().distanceKm)}
                   </p>
@@ -334,130 +581,67 @@ export function InspectorDrawer(props: InspectorDrawerProps): JSX.Element {
               <div class="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
+                  aria-label={`Inspect airport ${route().minAirportId}`}
                   onClick={() => {
-                    const node = props.viewModel.airportsById[route().originAirportId];
-                    props.onSelect({ type: 'airport', id: route().originAirportId });
+                    const node = props.viewModel.airportsById[route().minAirportId];
+                    props.onSelect({ type: 'airport', id: route().minAirportId });
                     if (node !== undefined) {
                       props.onFocusAirport(node);
                     }
                   }}
                   class="cursor-pointer rounded-md border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[11px] font-semibold text-sky-300 transition-colors hover:border-sky-400/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-300"
                 >
-                  Origin: {route().originAirportId}
+                  {route().minAirportId}
                 </button>
                 <button
                   type="button"
+                  aria-label={`Inspect airport ${route().maxAirportId}`}
                   onClick={() => {
-                    const node = props.viewModel.airportsById[route().destinationAirportId];
-                    props.onSelect({ type: 'airport', id: route().destinationAirportId });
+                    const node = props.viewModel.airportsById[route().maxAirportId];
+                    props.onSelect({ type: 'airport', id: route().maxAirportId });
                     if (node !== undefined) {
                       props.onFocusAirport(node);
                     }
                   }}
                   class="cursor-pointer rounded-md border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[11px] font-semibold text-sky-300 transition-colors hover:border-sky-400/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-300"
                 >
-                  Dest: {route().destinationAirportId}
+                  {route().maxAirportId}
                 </button>
               </div>
 
               <Show
-                when={activeRouteSlice()}
+                when={hasMatchingCorridorLeg()}
                 fallback={
                   <p class="rounded-lg border border-slate-800 bg-slate-900/60 px-2.5 py-2 text-[11px] text-slate-300">
-                    This route does not offer the selected cabin class.
+                    {NO_SERVICE_IN_CABIN_NOTICE}
                   </p>
                 }
               >
-                {(slice) => (
-                  <div class="space-y-2.5">
-                    <dl class="grid grid-cols-2 gap-2">
-                      <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
-                        <dt class="text-[10px] text-slate-400 uppercase">Seats Offered</dt>
-                        <dd class="mt-0.5 font-mono font-semibold text-white tabular-nums">
-                          {formatInteger(slice().seatsOffered)}
-                        </dd>
-                      </div>
-                      <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
-                        <dt class="text-[10px] text-slate-400 uppercase">Boarded</dt>
-                        <dd class="mt-0.5 font-mono font-semibold text-sky-300 tabular-nums">
-                          {formatInteger(slice().passengersBoarded)}
-                        </dd>
-                      </div>
-                      <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
-                        <dt class="text-[10px] text-slate-400 uppercase">Load Factor</dt>
-                        <dd class="mt-0.5 font-mono font-semibold text-white tabular-nums">
-                          {formatPercent(slice().loadFactor)}
-                        </dd>
-                      </div>
-                      <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
-                        <dt class="text-[10px] text-slate-400 uppercase">Revenue</dt>
-                        <dd class="mt-0.5 font-mono font-semibold text-emerald-300 tabular-nums">
-                          {formatCurrency(slice().revenue)}
-                        </dd>
-                      </div>
-                      <div class="col-span-2 rounded-lg border border-slate-800 bg-slate-900/70 p-2">
-                        <dt class="text-[10px] text-slate-400 uppercase">Spilled Demand</dt>
-                        <dd
-                          class={`mt-0.5 font-mono font-semibold tabular-nums ${
-                            slice().spilledDemand > 0 ? 'text-rose-300' : 'text-slate-200'
-                          }`}
-                        >
-                          {formatInteger(slice().spilledDemand)}
-                        </dd>
-                      </div>
-                    </dl>
-
-                    <div class="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
-                      <h3 class="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                        Passenger Mix
-                      </h3>
-                      <div class="mt-1.5 grid grid-cols-2 gap-1.5 text-[11px]">
-                        <p class="text-slate-300">
-                          Local:{' '}
-                          <span class="font-mono font-semibold text-white tabular-nums">
-                            {formatInteger(slice().localPassengers)}
-                          </span>
-                        </p>
-                        <p class="text-slate-300">
-                          Connecting:{' '}
-                          <span class="font-mono font-semibold text-white tabular-nums">
-                            {formatInteger(slice().connectingPassengers)}
-                          </span>
-                        </p>
-                        <p class="text-slate-300">
-                          Round-Trip:{' '}
-                          <span class="font-mono font-semibold text-white tabular-nums">
-                            {formatInteger(slice().roundTripPassengers)}
-                          </span>
-                        </p>
-                        <p class="text-slate-300">
-                          One-Way:{' '}
-                          <span class="font-mono font-semibold text-white tabular-nums">
-                            {formatInteger(slice().oneWayPassengers)}
-                          </span>
-                        </p>
-                      </div>
-                    </div>
-
-                    <div class="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
-                      <h3 class="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                        By Segment
-                      </h3>
-                      <ul class="mt-1.5 space-y-1">
-                        <For each={SEGMENT_KEYS}>
-                          {(segment) => (
-                            <li class="flex items-center justify-between text-[11px]">
-                              <span class="text-slate-300">{formatSegmentLabel(segment)}</span>
-                              <span class="font-mono font-semibold text-white tabular-nums">
-                                {formatInteger(slice().passengersBySegment[segment])}
-                              </span>
-                            </li>
-                          )}
-                        </For>
-                      </ul>
-                    </div>
-                  </div>
-                )}
+                <div class="space-y-2.5">
+                  <For each={corridorLegEntries()}>
+                    {(entry) => (
+                      <Show
+                        when={entry.slice}
+                        fallback={
+                          <p class="rounded-lg border border-slate-800 bg-slate-900/40 px-2.5 py-2 text-[11px] text-slate-400">
+                            <span class="font-mono text-slate-300">
+                              {entry.leg.originAirportId} → {entry.leg.destinationAirportId}
+                            </span>
+                            : {NO_SERVICE_IN_CABIN_NOTICE}
+                          </p>
+                        }
+                      >
+                        {(slice) => (
+                          <CorridorLegCard
+                            leg={entry.leg}
+                            slice={slice()}
+                            showPerCabin={props.filters.cabinClass === 'ALL'}
+                          />
+                        )}
+                      </Show>
+                    )}
+                  </For>
+                </div>
               </Show>
             </div>
           )}

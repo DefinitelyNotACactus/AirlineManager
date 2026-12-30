@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { computeOdPotentialDemand, computeOdPotentialTotal } from '@/engine/demand/potential';
 import {
   CABIN_RANK,
   compareUtf16,
@@ -791,5 +792,230 @@ describe('resolveDemandTurn', () => {
     }
 
     expect(JSON.parse(JSON.stringify(snapshot))).toEqual(snapshot);
+  });
+
+  it('resolves a synthetic 400-region, 1,200-airport, 200-edge world cleanly', () => {
+    const regionCount = 400;
+    const airportsPerRegion = 3;
+    const servedRegionCount = 30;
+    const dualAirportServedRegions = 15;
+    const unbridgedTailRegions = 50;
+    const targetEdgeCount = 200;
+
+    const regions: RegionNode[] = [];
+    const airports: AirportNode[] = [];
+    const groundBridges: GroundBridge[] = [];
+    const activeAirportIds: string[] = [];
+
+    for (let r = 0; r < regionCount; r += 1) {
+      const lat = -55 + ((r * 37) % 111);
+      const lon = -175 + ((r * 73) % 350);
+      const regionId = `reg-${String(r).padStart(3, '0')}`;
+      regions.push(
+        makeRegion(regionId, lat, lon, {
+          population: 1_500_000 + (r % 10) * 500_000,
+          gdpPerCapita: 20_000 + (r % 8) * 6_000,
+          tourismAppeal: 0.35 + (r % 7) * 0.08,
+          businessIndex: 0.3 + (r % 9) * 0.07,
+        }),
+      );
+
+      for (let slot = 0; slot < airportsPerRegion; slot += 1) {
+        const aIdx = r * airportsPerRegion + slot;
+        const airportId = `AP${String(aIdx).padStart(4, '0')}`;
+        const isActive =
+          r < servedRegionCount && (slot === 0 || (slot === 1 && r < dualAirportServedRegions));
+        airports.push(
+          makeAirport(airportId, lat + slot * 0.15, lon + slot * 0.15, {
+            active: isActive,
+            minConnectionMinutes: 45,
+            transferFrictionMinutes: 15,
+          }),
+        );
+        if (isActive) {
+          activeAirportIds.push(airportId);
+        }
+        if (r < regionCount - unbridgedTailRegions) {
+          groundBridges.push(makeBridge(regionId, airportId, 25 + slot * 15, 12 + slot * 8));
+        }
+      }
+    }
+
+    const activeCount = activeAirportIds.length;
+    const hubCount = 4;
+    const flightEdges: FlightEdge[] = [];
+    const seenDirectedPairs = new Set<string>();
+    const addEdgeIfNew = (originIdx: number, destIdx: number, airlineId: string): void => {
+      if (flightEdges.length >= targetEdgeCount || originIdx === destIdx) {
+        return;
+      }
+      const originId = activeAirportIds[originIdx];
+      const destId = activeAirportIds[destIdx];
+      if (originId === undefined || destId === undefined) {
+        return;
+      }
+      const pairKey = `${airlineId}:${originId}>${destId}`;
+      if (seenDirectedPairs.has(pairKey)) {
+        return;
+      }
+      seenDirectedPairs.add(pairKey);
+      const edgeIdx = flightEdges.length;
+      flightEdges.push(
+        makeEdge(`edge-${String(edgeIdx).padStart(3, '0')}`, airlineId, originId, destId, {
+          frequencyPerTurn: 28,
+          flightMinutes: 140 + (edgeIdx % 6) * 40,
+          cabins: [
+            {
+              cabin: 'economy',
+              seatsOffered: 1_200,
+              fare: 190 + (edgeIdx % 5) * 35,
+              quality: 0.72,
+            },
+            {
+              cabin: 'business',
+              seatsOffered: 240,
+              fare: 640 + (edgeIdx % 5) * 90,
+              quality: 0.88,
+            },
+          ],
+        }),
+      );
+    };
+
+    for (let h1 = 0; h1 < hubCount; h1 += 1) {
+      for (let h2 = 0; h2 < hubCount; h2 += 1) {
+        addEdgeIfNew(h1, h2, 'air-00');
+        addEdgeIfNew(h1, h2, 'air-01');
+      }
+    }
+    for (let a = hubCount; a < activeCount; a += 1) {
+      const hubA = a % hubCount;
+      const airlineId = a % 2 === 0 ? 'air-00' : 'air-01';
+      addEdgeIfNew(hubA, a, airlineId);
+      addEdgeIfNew(a, hubA, airlineId);
+    }
+    let step = 1;
+    let cursor = 0;
+    while (flightEdges.length < targetEdgeCount) {
+      const originIdx = cursor % activeCount;
+      const destIdx = (originIdx + step) % activeCount;
+      cursor += 1;
+      if (cursor % activeCount === 0) {
+        step += 1;
+      }
+      addEdgeIfNew(originIdx, destIdx, flightEdges.length % 2 === 0 ? 'air-00' : 'air-01');
+    }
+
+    expect(regions).toHaveLength(400);
+    expect(airports).toHaveLength(1_200);
+    expect(activeAirportIds).toHaveLength(45);
+    expect(flightEdges).toHaveLength(200);
+
+    const result = resolveDemandTurn({
+      regions,
+      airports,
+      groundBridges,
+      flightEdges,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+
+    const { diagnostics } = result.snapshot;
+    expect(diagnostics.totalSystemPotentialDemand).toBeGreaterThanOrEqual(
+      diagnostics.reachablePotentialDemand,
+    );
+    expect(diagnostics.reachablePotentialDemand).toBeCloseTo(
+      diagnostics.totalBoardedTrips + diagnostics.totalDoNotFlyDemand,
+      6,
+    );
+    expect(diagnostics.evaluatedOdPairs).toBeGreaterThan(0);
+    expect(diagnostics.evaluatedOdPairs).toBeLessThanOrEqual(
+      servedRegionCount * (servedRegionCount - 1),
+    );
+
+    const sampleOrigin = regions[0];
+    const sampleDest = regions[399];
+    expect(sampleOrigin).toBeDefined();
+    expect(sampleDest).toBeDefined();
+    if (sampleOrigin !== undefined && sampleDest !== undefined) {
+      expect(computeOdPotentialTotal(sampleOrigin, sampleDest)).toBe(
+        computeOdPotentialDemand(sampleOrigin, sampleDest).totalDemand,
+      );
+      const sampleAffinity = {
+        regionAId: sampleOrigin.id,
+        regionBId: sampleDest.id,
+        affinityMultiplier: 1.35,
+      };
+      expect(computeOdPotentialTotal(sampleOrigin, sampleDest, sampleAffinity)).toBe(
+        computeOdPotentialDemand(sampleOrigin, sampleDest, sampleAffinity).totalDemand,
+      );
+    }
+  });
+
+  it('preserves exact totalSystemPotentialDemand with affinities on unreachable pairs', () => {
+    const regions: RegionNode[] = [
+      makeRegion('reg-c', 51.5, -0.12, { population: 5_000_000 }),
+      makeRegion('reg-a', 40.71, -74.0, { population: 6_000_000 }),
+      makeRegion('reg-d', 35.68, 139.69, { population: 7_000_000 }),
+      makeRegion('reg-b', 48.85, 2.35, { population: 4_000_000 }),
+    ];
+    const affinities = [
+      { regionAId: 'reg-c', regionBId: 'reg-a', affinityMultiplier: 2.5 },
+      { regionAId: 'reg-d', regionBId: 'reg-b', affinityMultiplier: 0.25 },
+    ];
+    const input: DemandEngineInput = {
+      regions,
+      affinities,
+      airports: [makeAirport('JFK', 40.64, -73.78), makeAirport('CDG', 49.0, 2.55)],
+      groundBridges: [makeBridge('reg-a', 'JFK'), makeBridge('reg-b', 'CDG')],
+      flightEdges: [
+        makeEdge('jfk-cdg', 'air-a', 'JFK', 'CDG', {
+          flightMinutes: 420,
+          cabins: [{ cabin: 'economy', seatsOffered: 2_000, fare: 360, quality: 0.75 }],
+        }),
+      ],
+    };
+    const reversedAffinitiesInput: DemandEngineInput = {
+      ...input,
+      affinities: affinities.map((affinity) => ({
+        ...affinity,
+        regionAId: affinity.regionBId,
+        regionBId: affinity.regionAId,
+      })),
+    };
+
+    const sortedRegions = [...regions].sort((a, b) => compareUtf16(a.id, b.id));
+    let expectedTotal = 0;
+    for (const origin of sortedRegions) {
+      for (const destination of sortedRegions) {
+        if (origin.id === destination.id) {
+          continue;
+        }
+        const affinity = affinities.find(
+          (entry) =>
+            (entry.regionAId === origin.id && entry.regionBId === destination.id) ||
+            (entry.regionAId === destination.id && entry.regionBId === origin.id),
+        );
+        expectedTotal += computeOdPotentialDemand(origin, destination, affinity).totalDemand;
+      }
+    }
+
+    const first = resolveDemandTurn(deepFreeze(input));
+    const second = resolveDemandTurn(deepFreeze(reversedAffinitiesInput));
+
+    expect(first.ok).toBe(true);
+    expect(second).toEqual(first);
+    if (!first.ok) {
+      return;
+    }
+
+    expect(first.snapshot.diagnostics.evaluatedOdPairs).toBe(1);
+    expect(first.snapshot.diagnostics.reachablePotentialDemand).toBeLessThan(
+      first.snapshot.diagnostics.totalSystemPotentialDemand,
+    );
+    expect(first.snapshot.diagnostics.totalSystemPotentialDemand).toBe(expectedTotal);
   });
 });

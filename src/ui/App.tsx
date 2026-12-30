@@ -30,7 +30,7 @@ import {
   type GlobeViewModel,
   type OverlayDescriptor,
   type OverlayVisibility,
-  type RouteArcVM,
+  type RouteCorridorVM,
   type SelectionEntity,
 } from '@/renderer/types';
 import { buildGlobeViewModel } from '@/renderer/viewModel';
@@ -469,7 +469,7 @@ export function App(props: AppProps): JSX.Element {
     requestFocus({ lat: airport.lat, lon: airport.lon, zoom: INSPECTOR_FOCUS_ZOOM });
   };
 
-  const handleFocusRoute = (route: RouteArcVM): void => {
+  const handleFocusRoute = (route: RouteCorridorVM): void => {
     const frame = computeArcFrame(route.startUnit, route.endUnit);
     const midpoint =
       frame !== null
