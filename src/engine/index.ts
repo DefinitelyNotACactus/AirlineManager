@@ -212,7 +212,15 @@ export type {
   FlightCargoSnapshot,
   OdCargoMarketSnapshot,
 } from '@/engine/cargo/types';
-export { MAX_AIRFRAME_UTILIZATION_MINUTES } from '@/engine/routes/config';
+export {
+  EMPTY_ONBOARD_SERVICE_PROFILE,
+  MAX_AIRFRAME_UTILIZATION_MINUTES,
+  ONBOARD_SERVICE_ITEMS,
+  SERVICE_ITEM_CABIN_WEIGHT,
+  SERVICE_ITEM_HAUL_WEIGHT,
+  SERVICE_QUALITY_WEIGHT_BY_HAUL,
+  UNIT_COST_BY_SERVICE_ITEM,
+} from '@/engine/routes/config';
 export {
   canConnectRouteToAirframe,
   canRebaseAirframe,
@@ -221,9 +229,18 @@ export {
   previewRoutePause,
   previewRouteRemoval,
 } from '@/engine/routes/graph';
+export {
+  blendCabinQuality,
+  classifyHaulBucket,
+  computeOnboardServiceScore,
+  computePerPassengerServiceCost,
+  normalizeOnboardServiceProfile,
+} from '@/engine/routes/service';
 export type {
   AirframeRebaseCheck,
   AirframeUtilization,
+  HaulBucket,
+  PartialOnboardServiceByCabin,
   RoutePausePreview,
   RouteRemovalPreview,
 } from '@/engine/routes/types';

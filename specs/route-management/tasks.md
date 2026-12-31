@@ -28,15 +28,15 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T4: Implement granular onboard service scoring, haul-weighted quality blending, and variable service cost
 
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Scope:** `src/engine/routes/config.ts`, `src/engine/routes/types.ts`, `src/engine/routes/service.ts`, `src/engine/index.ts`, `tests/engine/routes/service.test.ts`
 - **Covers:** R1, R5, AC1, AC5
 - **Done When:** `HaulBucket`, `PartialOnboardServiceByCabin`, `ONBOARD_SERVICE_ITEMS`, `EMPTY_ONBOARD_SERVICE_PROFILE`, `classifyHaulBucket` (mapping `NaN`/`<= 0` to `'short_haul'` and `+Infinity` to `'long_haul'`), `normalizeOnboardServiceProfile`, `computeOnboardServiceScore`, `blendCabinQuality` (clamping both inputs to `[0, 1]` before blending with `0.15 / 0.22 / 0.30` and clamping output to `[0.1, 1.0]`), and `computePerPassengerServiceCost` implement exact R5 tables without modifying `src/engine/fleet/cabin.ts`; unit tests verify haul boundaries, `NaN`/infinite edge cases, cabin expectations, monotonicity, omitted-profile defaults, and cost totals at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `HaulBucket`, `PartialOnboardServiceByCabin` (`routes/types.ts`), frozen R5 weight/cost tables (`routes/config.ts`), and `routes/service.ts` (`classifyHaulBucket`, `normalizeOnboardServiceProfile`, `computeOnboardServiceScore`, `blendCabinQuality`, `computePerPassengerServiceCost`), re-exported via `src/engine/index.ts`. Coverage: `routes/config.ts` and `routes/service.ts` 100%/100%. Verifier added full table & edge-case tests (`20/20` passing), 0 blockers, 3 nits.
 
 ## T5: Update passenger and cargo edge projection for direction modes, pause status, and blended quality
 
-- **Status:** `pending`
+- **Status:** `in_progress`
 - **Scope:** `src/engine/routes/config.ts`, `src/engine/fleet/projectEdges.ts`, `src/engine/cargo/types.ts`, `src/engine/cargo/project.ts`, `src/engine/index.ts`, `tests/engine/fleet/projectEdges.test.ts`, `tests/engine/cargo/project.test.ts`
 - **Covers:** R1, R6, AC1, AC5
 - **Done When:** `ROUTE_RETURN_EDGE_SUFFIX` (`':return'`) and `resolveRouteAssignmentId` are exported from `src/engine/routes/config.ts`; `CargoEdge` adds optional `cargoRatePerTon?: number`; `projectFleetToFlightEdges` and `projectFleetToCargoEdges` skip `'paused'` routes, unrecognized `directionMode`, `assignmentId` ending in `':return'`, non-safe-integer `frequencyPerTurn`, and (for cargo) invalid/null `cargoRatePerTon`, guard `emittedIds` across outbound and return IDs, emit `assignmentId` (`'one_way'`) or `assignmentId` + `${assignmentId}:return` (`'round_trip'`) sorted via `compareUtf16`, populate `CabinOffer.quality` via `blendCabinQuality`, and attach `cargoRatePerTon` on `CargoEdge`; `src/engine/demand/` stays untouched; unit tests pass at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
