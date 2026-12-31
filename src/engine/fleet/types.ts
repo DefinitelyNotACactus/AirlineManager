@@ -102,6 +102,30 @@ export interface ManufacturerBacklogState {
   readonly queuedUnits: number;
 }
 
+export interface PlaceAircraftOrderRequest {
+  readonly model: AircraftModelSeed;
+  readonly ownerId: string;
+  readonly currentTurn: number;
+  readonly startYear: number;
+  readonly startMonthIndex: number;
+  readonly cabinTemplateId?: string | null;
+  readonly availableCash?: number;
+}
+
+export type PlaceAircraftOrderResult =
+  | {
+      readonly ok: true;
+      readonly fleet: FleetState;
+      readonly airframe: AirframeInstance;
+      readonly purchaseCost: number;
+      readonly remainingCash: number | null;
+      readonly message: string;
+    }
+  | {
+      readonly ok: false;
+      readonly message: string;
+    };
+
 export interface FleetState {
   readonly nextAirframeSeq: number;
   readonly airframes: readonly AirframeInstance[];

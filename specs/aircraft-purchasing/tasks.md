@@ -36,11 +36,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T5: Implement manufacturer ordering and backlog queue
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/engine/fleet/config.ts`, `src/engine/fleet/types.ts`, `src/engine/fleet/orders.ts`, `src/engine/index.ts`, `tests/engine/fleet/orders.test.ts`
 - **Covers:** R1, R5, AC1, AC5
 - **Done When:** `placeAircraftOrder` validates `ownerId`, `[launchYear, endOfProductionYear]` gating, finite `availableCash` check (`NaN`/insufficient rejected calmly), freighter `null` vs. passenger/combi template binding (scanning valid existing templates in UTF-16 order or appending `buildDefaultCabinTemplate` with collision-free suffix, rejecting calmly if `null`), deterministic `af-000001` sequencing, and `deliveryTurn = currentTurn + baseLeadTurns + Math.floor(queuedUnits / monthlyProductionRate)` backlog incrementing with calm confirmation copy; unit tests pass at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `placeAircraftOrder` (`src/engine/fleet/orders.ts`), `PlaceAircraftOrderRequest`/`PlaceAircraftOrderResult` (`src/engine/fleet/types.ts`), and `TEMPLATE_ID_MAX_LENGTH`/`AIRFRAME_ID_PAD_LENGTH` (`src/engine/fleet/config.ts`), re-exported via `src/engine/index.ts`. All 3 files at 100% Stmts/Branch/Funcs/Lines; lint/format/typecheck/build/check:size green. Verifier added adversarial tests (`14/14` passing in `orders.test.ts`), 0 blockers, 4 nits.
 
 ## T6: Implement airframe turn lifecycle and shared block-time helper
 

@@ -75,6 +75,7 @@ export type {
 } from '@/engine/fleet/cabin';
 export {
   ABREAST_LAYOUT_PATTERN,
+  AIRFRAME_ID_PAD_LENGTH,
   CABIN_LABELS,
   DEFAULT_FUEL_PRICE_PER_KG,
   MIN_PITCH_BY_CABIN,
@@ -84,6 +85,7 @@ export {
   SCRAP_FLOOR_RATIO,
   SEAT_TYPE_SCORE,
   STORAGE_MAINTENANCE_FACTOR,
+  TEMPLATE_ID_MAX_LENGTH,
   WIDTH_SPAN_BY_CABIN,
 } from '@/engine/fleet/config';
 export {
@@ -92,6 +94,7 @@ export {
   computeAirframeOperatingCost,
   summarizeFleetEconomics,
 } from '@/engine/fleet/economics';
+export { placeAircraftOrder } from '@/engine/fleet/orders';
 export { createEmptyFleetState, EMPTY_FLEET_STATE } from '@/engine/fleet/types';
 export type {
   AircraftModelSeed,
@@ -108,6 +111,8 @@ export type {
   ManufacturerBacklogState,
   ManufacturerSeed,
   OwnershipType,
+  PlaceAircraftOrderRequest,
+  PlaceAircraftOrderResult,
   RegulatoryAuthority,
   RouteAssignment,
   RouteServiceMode,

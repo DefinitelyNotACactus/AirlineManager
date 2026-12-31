@@ -46,6 +46,10 @@ export const CABIN_LABELS: Readonly<Record<CabinClass, string>> = Object.freeze(
 
 export const ABREAST_LAYOUT_PATTERN = /^[1-9]\d*(?:-[1-9]\d*)*$/;
 
+export const TEMPLATE_ID_MAX_LENGTH = 64;
+
+export const AIRFRAME_ID_PAD_LENGTH = 6;
+
 export const DEFAULT_FUEL_PRICE_PER_KG = 0.85;
 
 export const SCRAP_FLOOR_RATIO = 0.08;
