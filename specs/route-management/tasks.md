@@ -12,15 +12,15 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T2: Implement home-base connected-graph analysis and bridge pruning
 
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Scope:** `src/engine/routes/types.ts`, `src/engine/routes/graph.ts`, `src/engine/index.ts`, `tests/engine/routes/graph.test.ts`
 - **Covers:** R1, R3, AC1, AC3
 - **Done When:** `RouteRemovalPreview`, `RoutePausePreview`, `AirframeRebaseCheck`, `getReachableAirports`, `canConnectRouteToAirframe`, `findOrphanedRoutes`, `previewRouteRemoval`, `previewRoutePause`, and `canRebaseAirframe` implement undirected BFS connectivity anchored at `homeBaseAirportId` (supporting parallel routes by `assignmentId`, missing-airframe and `null`-home-base handling, active-subgraph vs. full-graph invariants, and UTF-16-sorted outputs); unit tests verify chaining (`GRU <-> NAT` + `GRU <-> REC` + `REC <-> SSA`), triangular one-way loops, parallel-edge resilience, disconnected rejection, bridge removal pruning + auto-pausing, bridge pause cascading, and inside/outside/paused-only/`null`-base rebasing at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `src/engine/routes/types.ts` (`RouteRemovalPreview`, `RoutePausePreview`, `AirframeRebaseCheck`) and `src/engine/routes/graph.ts` (`getReachableAirports`, `canConnectRouteToAirframe`, `findOrphanedRoutes`, `previewRouteRemoval`, `previewRoutePause`, `canRebaseAirframe`), re-exported via `src/engine/index.ts`. Coverage: `graph.ts` 98.78% lines / 97.56% branches. Verifier added 11 adversarial tests (`34/34` passing), 0 blockers, 2 nits.
 
 ## T3: Unify 600-hour airframe utilization budget, block-time accounting, and route validation
 
-- **Status:** `pending`
+- **Status:** `in_progress`
 - **Scope:** `src/engine/fleet/config.ts`, `src/engine/fleet/lifecycle.ts`, `src/engine/fleet/restrictions.ts`, `src/engine/routes/config.ts`, `src/engine/routes/types.ts`, `src/engine/routes/utilization.ts`, `src/engine/index.ts`, `tests/engine/routes/utilization.test.ts`, `tests/engine/fleet/restrictions.test.ts`, `tests/engine/fleet/lifecycle.test.ts`
 - **Covers:** R1, R4, AC1, AC4
 - **Done When:** `MAX_UTILIZATION_HOURS_PER_TURN = 600` (`MAX_AIRFRAME_UTILIZATION_MINUTES = 36_000`) is unified; `AirframeUtilization`, `getDirectionLegMultiplier`, `computeRouteBlockMinutes` (returning `0` on non-positive/non-finite frequency), and `computeAirframeUtilization` (returning zero-utilization summary on missing airframe/model) compute round-trip (`2x`) vs. one-way (`1x`) block + turnaround minutes for `'active'` routes only; `advanceFleetTurn` skips `'paused'` routes and applies `directionMode` to flight hours; `validateRouteAssignment` runs Check 8 in exact 3-step order (plain-record/key check -> required active-cabin fares with unified copy -> remaining non-required/cargo fare integer check), enforces positive safe-integer `frequencyPerTurn`, `cargoRatePerTon` rules (`'CARGO_RATE_INVALID'`), and `36_000`-minute cap with finite and non-finite calm copy (bypassing utilization for `'paused'` routes); `fleet/lifecycle.ts` has zero imports from `routes/`; unit tests pass at `>= 90%` per-file coverage with `pnpm run verify:fast` green.

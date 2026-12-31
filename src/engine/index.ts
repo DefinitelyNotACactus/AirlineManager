@@ -212,3 +212,16 @@ export type {
   FlightCargoSnapshot,
   OdCargoMarketSnapshot,
 } from '@/engine/cargo/types';
+export {
+  canConnectRouteToAirframe,
+  canRebaseAirframe,
+  findOrphanedRoutes,
+  getReachableAirports,
+  previewRoutePause,
+  previewRouteRemoval,
+} from '@/engine/routes/graph';
+export type {
+  AirframeRebaseCheck,
+  RoutePausePreview,
+  RouteRemovalPreview,
+} from '@/engine/routes/types';
