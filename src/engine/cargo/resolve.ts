@@ -2,10 +2,14 @@ import {
   CARGO_DEMAND_SCALE,
   CARGO_DISTANCE_DECAY_KM,
   CARGO_DISTANCE_REF_KM,
+  CARGO_MAX_DISCOUNT_BOOST,
   CARGO_MAX_DISTANCE_FACTOR,
   CARGO_MIN_DISTANCE_FACTOR,
   CARGO_MIN_DISTANCE_KM,
   CARGO_MIN_WEIGHT_MINUTES,
+  CARGO_PRICE_ELASTICITY,
+  CARGO_REFERENCE_RATE_BASE,
+  CARGO_REFERENCE_RATE_PER_KM,
 } from '@/engine/cargo/config';
 import type {
   CargoEdge,
@@ -141,6 +145,9 @@ function validateCargoEdges(
     if (!Number.isFinite(edge.reliability) || edge.reliability < 0 || edge.reliability > 1) {
       return 'Cargo leg reliability must be between 0 and 1.';
     }
+    if (edge.cargoRatePerTon !== undefined && !isPositiveFinite(edge.cargoRatePerTon)) {
+      return 'Cargo leg rate per ton must be a positive finite number.';
+    }
     seenIds.add(edge.id);
   }
   return null;
@@ -172,6 +179,77 @@ function computeEdgeWeight(edge: Readonly<CargoEdge>): number {
     (edge.cargoCapacityTons * (0.5 + 0.5 * edge.reliability)) /
     Math.max(CARGO_MIN_WEIGHT_MINUTES, edge.flightMinutes)
   );
+}
+
+function computeCargoPriceFactor(
+  cargoRatePerTon: number | undefined,
+  referenceRate: number,
+): number {
+  if (cargoRatePerTon === undefined) {
+    return 1;
+  }
+  const rawFactor = Math.min(
+    CARGO_MAX_DISCOUNT_BOOST,
+    Math.pow(cargoRatePerTon / referenceRate, -CARGO_PRICE_ELASTICITY),
+  );
+  return Number.isFinite(rawFactor) && rawFactor > 0 ? rawFactor : 0;
+}
+
+function computeMarketAdjustedDemand(
+  edges: readonly Readonly<CargoEdge>[],
+  basePotentialTons: number,
+  distanceKm: number,
+): {
+  readonly potentialTons: number;
+  readonly shareWeights: readonly number[];
+} {
+  const baseWeights = edges.map((edge) => computeEdgeWeight(edge));
+  let maxBaseWeight = 0;
+  for (const weight of baseWeights) {
+    if (Number.isFinite(weight) && weight > maxBaseWeight) {
+      maxBaseWeight = weight;
+    }
+  }
+  const normBaseWeights =
+    maxBaseWeight > 0 && Number.isFinite(maxBaseWeight)
+      ? baseWeights.map((weight) =>
+          Number.isFinite(weight) && weight > 0 ? weight / maxBaseWeight : 0,
+        )
+      : baseWeights.map(() => 0);
+
+  const hasAnyRate = edges.some((edge) => edge.cargoRatePerTon !== undefined);
+  if (!hasAnyRate) {
+    return { potentialTons: basePotentialTons, shareWeights: normBaseWeights };
+  }
+
+  const referenceRate = CARGO_REFERENCE_RATE_BASE + CARGO_REFERENCE_RATE_PER_KM * distanceKm;
+  const priceFactors = edges.map((edge) =>
+    computeCargoPriceFactor(edge.cargoRatePerTon, referenceRate),
+  );
+
+  let normBaseSum = 0;
+  let weightedPriceSum = 0;
+  const shareWeights: number[] = [];
+  for (let index = 0; index < edges.length; index += 1) {
+    const normBase = normBaseWeights[index];
+    const priceFactor = priceFactors[index];
+    if (normBase === undefined || priceFactor === undefined) {
+      continue;
+    }
+    normBaseSum += normBase;
+    weightedPriceSum += normBase * priceFactor;
+    shareWeights.push(normBase * priceFactor * priceFactor);
+  }
+
+  const marketPriceFactor =
+    normBaseSum > 0 && Number.isFinite(weightedPriceSum)
+      ? Math.max(0, Math.min(CARGO_MAX_DISCOUNT_BOOST, weightedPriceSum / normBaseSum))
+      : 0;
+
+  return {
+    potentialTons: basePotentialTons * marketPriceFactor,
+    shareWeights,
+  };
 }
 
 function groupEdgesByOdRegionPair(
@@ -274,25 +352,29 @@ export function resolveCargoTurn(
       continue;
     }
     const distanceKm = computeDistanceKm(originRegion, destRegion);
-    const potentialTons = computeCargoPotentialTons(
+    const basePotentialTons = computeCargoPotentialTons(
       originRegion,
       destRegion,
       distanceKm,
       affinityMap,
     );
+    const { potentialTons, shareWeights } = computeMarketAdjustedDemand(
+      pair.edges,
+      basePotentialTons,
+      distanceKm,
+    );
 
-    const weights = pair.edges.map((edge) => computeEdgeWeight(edge));
-    let maxWeight = 0;
-    for (const weight of weights) {
-      if (Number.isFinite(weight) && weight > maxWeight) {
-        maxWeight = weight;
+    let maxShareWeight = 0;
+    for (const weight of shareWeights) {
+      if (Number.isFinite(weight) && weight > maxShareWeight) {
+        maxShareWeight = weight;
       }
     }
 
     const allocations: EdgeAllocation[] = [];
-    if (maxWeight > 0 && Number.isFinite(maxWeight)) {
-      const scaledWeights = weights.map((weight) =>
-        Number.isFinite(weight) && weight > 0 ? weight / maxWeight : 0,
+    if (maxShareWeight > 0 && Number.isFinite(maxShareWeight)) {
+      const scaledWeights = shareWeights.map((weight) =>
+        Number.isFinite(weight) && weight > 0 ? weight / maxShareWeight : 0,
       );
       let scaledSum = 0;
       for (const scaled of scaledWeights) {

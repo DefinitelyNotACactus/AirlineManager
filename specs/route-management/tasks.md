@@ -44,15 +44,15 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T6: Add distance-referenced, exploit-free cargo price elasticity to `resolveCargoTurn`
 
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Scope:** `src/engine/cargo/config.ts`, `src/engine/cargo/resolve.ts`, `src/engine/index.ts`, `tests/engine/cargo/resolve.test.ts`
 - **Covers:** R1, R6, AC1, AC5
 - **Done When:** `CARGO_REFERENCE_RATE_BASE` (`400`), `CARGO_REFERENCE_RATE_PER_KM` (`0.45`), `CARGO_PRICE_ELASTICITY` (`1.8`), and `CARGO_MAX_DISCOUNT_BOOST` (`1.35`) are exported; `resolveCargoTurn` validates optional `edge.cargoRatePerTon` (`> 0` finite), remains bit-for-bit identical when omitted on all candidate edges, and applies the normalized base-weight-averaged `marketPriceFactor` and squared-price-factor `shareWeight_i = normBase_i * f_i * f_i` (clamping `Math.min(CARGO_MAX_DISCOUNT_BOOST, ...)` before the finite guard so ultra-low positive rates clamp to `1.35`); unit tests verify monopoly overpricing revenue decay, multi-edge cheap-decoy exploit immunity (`allocatedTons_k <= basePotentialTons * f_k`), competitive undercutting, extreme ultra-low/ultra-high rates, exact OD conservation (`1e-9`), and permutation invariance at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added cargo elasticity constants (`cargo/config.ts` 100%/100%) and rate validation + Cauchy-Schwarz-bounded `computeMarketAdjustedDemand` (`cargo/resolve.ts` 97.95%/93.47%), re-exported via `src/engine/index.ts`. Preserves bit-for-bit PR #15 behavior per unpriced OD pair. Verifier added 5 adversarial tests (`25/25` passing), 0 blockers, 2 nits.
 
 ## T7: Implement immutable route CRUD and airframe rebasing commands
 
-- **Status:** `pending`
+- **Status:** `in_progress`
 - **Scope:** `src/engine/routes/types.ts`, `src/engine/routes/config.ts`, `src/engine/routes/commands.ts`, `src/engine/index.ts`, `tests/engine/routes/commands.test.ts`
 - **Covers:** R1, R3, R4, R5, R7, AC1, AC3, AC4, AC5
 - **Done When:** `CreateRouteInput`, `UpdateRoutePatch`, `RouteCommandResult`, `PauseRouteResult`, `DeleteRouteResult`, `RebaseAirframeOptions`, `RebaseAirframeResult`, `createRoute`, `updateRoute`, `pauseRoute`, `resumeRoute`, `deleteRoute`, `rebaseAirframe`, and `formatRouteRemovalPreviewMessage` enforce exact ordered checks (validating `fares` shape and normalizing `serviceByCabin` right before `validateRouteAssignment` so required-cabin vs. non-required-cabin fare copy stays unified), wholesale replacement for patched `fares`/`serviceByCabin`, deterministic collision-safe `rt-000001` sequencing, post-command `utilization`, inclusive UTF-16-sorted `pausedRouteIds`/`removedRouteIds`, atomic bridge pruning/auto-pausing with freed minutes, and airport certification/runway checks + `null`-safe copy on rebase without mutating input state; unit tests cover full lifecycle and failure modes at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
