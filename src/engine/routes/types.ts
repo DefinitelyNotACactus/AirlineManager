@@ -1,6 +1,8 @@
-import type { CabinClass } from '@/engine/demand/types';
+import type { CargoSnapshot } from '@/engine/cargo/types';
+import type { CabinClass, DemandSnapshot } from '@/engine/demand/types';
 import type {
   AirframeInstance,
+  FleetTurnResult,
   OnboardServiceProfile,
   RouteAssignment,
   RouteDirectionMode,
@@ -113,6 +115,59 @@ export type RebaseAirframeResult =
       readonly state: SimulationState;
       readonly airframe: AirframeInstance;
       readonly removedRouteIds: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly message: string;
+    };
+
+export interface RouteFinancialRecord {
+  readonly assignmentId: string;
+  readonly airframeId: string;
+  readonly airlineId: string;
+  readonly originAirportId: string;
+  readonly destinationAirportId: string;
+  readonly passengersBoarded: number;
+  readonly cargoCarriedTons: number;
+  readonly passengerRevenue: number;
+  readonly cargoRevenue: number;
+  readonly serviceCost: number;
+  readonly grossContribution: number;
+}
+
+export interface AirlineFinancialSummary {
+  readonly airlineId: string;
+  readonly passengerRevenue: number;
+  readonly cargoRevenue: number;
+  readonly fuelCost: number;
+  readonly maintenanceCost: number;
+  readonly operatingCost: number;
+  readonly serviceCost: number;
+  readonly netIncome: number;
+}
+
+export interface TurnFinancialSnapshot {
+  readonly byRoute: readonly RouteFinancialRecord[];
+  readonly byAirline: readonly AirlineFinancialSummary[];
+  readonly totalPassengerRevenue: number;
+  readonly totalCargoRevenue: number;
+  readonly totalOperatingCost: number;
+  readonly totalServiceCost: number;
+  readonly totalNetIncome: number;
+}
+
+export interface SimulationTurnOptions {
+  readonly fuelPricePerKg?: number;
+}
+
+export type SimulationTurnResult =
+  | {
+      readonly ok: true;
+      readonly state: SimulationState;
+      readonly fleetTurn: FleetTurnResult;
+      readonly demandSnapshot: DemandSnapshot;
+      readonly cargoSnapshot: CargoSnapshot;
+      readonly financials: TurnFinancialSnapshot;
     }
   | {
       readonly ok: false;

@@ -2,7 +2,7 @@ export { nextRandom, normalizeSeed } from '@/engine/rng';
 export type { RandomResult } from '@/engine/rng';
 export { createInitialState } from '@/engine/state';
 export type { CreateInitialStateOptions, SimulationState } from '@/engine/state';
-export { advanceTurn } from '@/engine/turn';
+export { advanceTurn, resolveSimulationTurn } from '@/engine/turn';
 export {
   CABIN_CLASSES,
   CABIN_RANK,
@@ -216,6 +216,7 @@ export type {
   FlightCargoSnapshot,
   OdCargoMarketSnapshot,
 } from '@/engine/cargo/types';
+export { resolveTurnCashflow } from '@/engine/routes/cashflow';
 export {
   DEFAULT_ROUTE_GROUND_QUALITY,
   EMPTY_ONBOARD_SERVICE_PROFILE,
@@ -254,6 +255,7 @@ export {
   normalizeOnboardServiceProfile,
 } from '@/engine/routes/service';
 export type {
+  AirlineFinancialSummary,
   AirframeRebaseCheck,
   AirframeUtilization,
   CreateRouteInput,
@@ -264,8 +266,12 @@ export type {
   RebaseAirframeOptions,
   RebaseAirframeResult,
   RouteCommandResult,
+  RouteFinancialRecord,
   RoutePausePreview,
   RouteRemovalPreview,
+  SimulationTurnOptions,
+  SimulationTurnResult,
+  TurnFinancialSnapshot,
   UpdateRoutePatch,
 } from '@/engine/routes/types';
 export {

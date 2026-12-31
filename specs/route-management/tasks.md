@@ -60,15 +60,15 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T8: Implement closed-loop turn cashflow and `resolveSimulationTurn`
 
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Scope:** `src/engine/routes/types.ts`, `src/engine/routes/cashflow.ts`, `src/engine/turn.ts`, `src/engine/index.ts`, `tests/engine/routes/cashflow.test.ts`, `tests/engine/turn.test.ts`
 - **Covers:** R1, R8, AC1, AC6
 - **Done When:** `RouteFinancialRecord`, `AirlineFinancialSummary`, `TurnFinancialSnapshot`, `SimulationTurnOptions`, `SimulationTurnResult`, `resolveTurnCashflow`, and `resolveSimulationTurn` compute plain-JSON, UTF-16-sorted per-route, per-airline, and system financials (`total* = sum(byAirline.*)`), validate optional `fuelPricePerKg`, exclude inactive airports from `FleetTurnContext.airportCoordsById` (preventing closed-airport fuel leakage), account for retired airframes' final turns and stored airframes' maintenance, update `SimulationState.cashByAirline` immutably, step RNG/turn/modifiers, and preserve `advanceTurn` backwards compatibility; unit tests verify profitable, loss-making (negative cash), cargo-only, mixed, closed-airport, stored-maintenance, and final-turn retirement scenarios deterministically at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added 5 cashflow/turn types (`routes/types.ts`), `routes/cashflow.ts` (`resolveTurnCashflow`, 97.64%/95%), and `resolveSimulationTurn` in `src/engine/turn.ts` (97.72%/92%), re-exported via `src/engine/index.ts`. Preserves `advanceTurn` backwards compatibility, excludes inactive airports from `airportCoordsById`, and updates `cashByAirline` immutably. Verifier added adversarial tests (`28/28` passing, `tsc --noEmit` green), 0 blockers, 4 nits.
 
 ## T9: Verify renderer corridor parity for fleet-projected routes and run full verification gate
 
-- **Status:** `pending`
+- **Status:** `in_progress`
 - **Scope:** `tests/renderer/viewModel.test.ts`
 - **Covers:** R1, R9, AC1, AC6
 - **Done When:** Integration tests in `tests/renderer/viewModel.test.ts` confirm `buildGlobeViewModel` renders fleet-projected `'round_trip'` (paired outbound/return legs), `'one_way'`, `'paused'` (excluded), passenger, cargo-only, and mixed routes with `DemandSnapshot` and `CargoSnapshot` cleanly and deterministically without `@/data/*` imports in `src/renderer/**`; full `pnpm run verify` (`lint`, `format:check`, `typecheck`, `test`, `build`, `check:size`, `test:e2e`) exits `0`.
