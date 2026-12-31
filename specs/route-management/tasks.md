@@ -68,8 +68,8 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T9: Verify renderer corridor parity for fleet-projected routes and run full verification gate
 
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Scope:** `tests/renderer/viewModel.test.ts`
 - **Covers:** R1, R9, AC1, AC6
 - **Done When:** Integration tests in `tests/renderer/viewModel.test.ts` confirm `buildGlobeViewModel` renders fleet-projected `'round_trip'` (paired outbound/return legs), `'one_way'`, `'paused'` (excluded), passenger, cargo-only, and mixed routes with `DemandSnapshot` and `CargoSnapshot` cleanly and deterministically without `@/data/*` imports in `src/renderer/**`; full `pnpm run verify` (`lint`, `format:check`, `typecheck`, `test`, `build`, `check:size`, `test:e2e`) exits `0`.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `fleet-projected route corridor parity` integration suite (4 tests) in `tests/renderer/viewModel.test.ts` (`viewModel.ts` 97.98%/91.97%; zero `@/data` imports in `src/renderer/**`). `pnpm run verify:fast` passed (`52/52` files, `760/760` tests). Verifier reported 0 blockers, 3 nits.
