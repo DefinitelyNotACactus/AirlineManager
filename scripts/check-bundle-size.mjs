@@ -7,7 +7,15 @@ const MAX_ENTRY_SHELL_GZIP_BYTES = 153_600;
 const MAX_LAZY_CHUNKS_GZIP_BYTES = 266_240;
 const MAX_DATA_ASSETS_GZIP_BYTES = 65_536;
 const BYTES_PER_KIB = 1024;
-const REQUIRED_WORLD_FILE_KEYS = ['regions', 'airports', 'bridges', 'affinities', 'timeline'];
+const REQUIRED_WORLD_FILE_KEYS = [
+  'regions',
+  'airports',
+  'bridges',
+  'affinities',
+  'timeline',
+  'manufacturers',
+  'aircraftModels',
+];
 const REQUIRED_SCENARIO_FILE_KEYS = [
   'scenario',
   'airlines',

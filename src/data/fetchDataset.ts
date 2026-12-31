@@ -103,6 +103,8 @@ export async function fetchWorldDataset(
     bridgesResult,
     affinitiesResult,
     timelineResult,
+    manufacturersResult,
+    aircraftModelsResult,
     scenarioResult,
     airlinesResult,
     flightEdgesResult,
@@ -114,6 +116,8 @@ export async function fetchWorldDataset(
     fetchJson(fetchImpl, `${dataBaseUrl}${worldFiles.bridges}`, options.signal),
     fetchJson(fetchImpl, `${dataBaseUrl}${worldFiles.affinities}`, options.signal),
     fetchJson(fetchImpl, `${dataBaseUrl}${worldFiles.timeline}`, options.signal),
+    fetchJson(fetchImpl, `${dataBaseUrl}${worldFiles.manufacturers}`, options.signal),
+    fetchJson(fetchImpl, `${dataBaseUrl}${worldFiles.aircraftModels}`, options.signal),
     fetchJson(fetchImpl, `${dataBaseUrl}${scenarioFiles.scenario}`, options.signal),
     fetchJson(fetchImpl, `${dataBaseUrl}${scenarioFiles.airlines}`, options.signal),
     fetchJson(fetchImpl, `${dataBaseUrl}${scenarioFiles.flightEdges}`, options.signal),
@@ -138,6 +142,12 @@ export async function fetchWorldDataset(
   if (!timelineResult.ok) {
     return timelineResult;
   }
+  if (!manufacturersResult.ok) {
+    return manufacturersResult;
+  }
+  if (!aircraftModelsResult.ok) {
+    return aircraftModelsResult;
+  }
   if (!scenarioResult.ok) {
     return scenarioResult;
   }
@@ -161,6 +171,8 @@ export async function fetchWorldDataset(
       bridges: bridgesResult.value,
       affinities: affinitiesResult.value,
       timeline: timelineResult.value,
+      manufacturers: manufacturersResult.value,
+      aircraftModels: aircraftModelsResult.value,
     },
     scenario: {
       scenario: scenarioResult.value,

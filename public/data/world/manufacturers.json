@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "table": "manufacturers",
+  "columns": ["id", "name", "countryCode", "foundedYear", "closedYear"],
+  "rows": [
+    ["airbus", "Airbus", "FR", 1970, null],
+    ["boeing", "Boeing", "US", 1916, null],
+    ["comac", "COMAC", "CN", 2008, null]
+  ]
+}

@@ -52,6 +52,8 @@ export function loadDiskDataset(scenarioId?: string): LoadedWorldDataset {
       bridges: loadDiskJson(manifest.worldFiles.bridges),
       affinities: loadDiskJson(manifest.worldFiles.affinities),
       timeline: loadDiskJson(manifest.worldFiles.timeline),
+      manufacturers: loadDiskJson(manifest.worldFiles.manufacturers),
+      aircraftModels: loadDiskJson(manifest.worldFiles.aircraftModels),
     },
     scenario: {
       scenario: loadDiskJson(scenarioFiles.scenario),

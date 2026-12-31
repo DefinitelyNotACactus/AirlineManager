@@ -5,6 +5,7 @@ import type {
   FlightEdge,
   RegionalBrandMemory,
 } from '@/engine/demand/types';
+import type { AircraftModelSeed, ManufacturerSeed } from '@/engine/fleet/types';
 
 export const DEFAULT_DATASET_VERSION = 'world-prototype-2026.12.1';
 
@@ -155,6 +156,8 @@ export interface WorldSeed {
   readonly bridges: readonly GroundBridgeSeed[];
   readonly affinities: readonly AffinitySeed[];
   readonly timeline: readonly TimelineEvent[];
+  readonly manufacturers: readonly ManufacturerSeed[];
+  readonly aircraftModels: readonly AircraftModelSeed[];
 }
 
 export interface AirportDisplayMeta {
@@ -310,6 +313,8 @@ export interface ResolvedWorld {
   readonly regionsMeta: Readonly<Record<string, RegionDisplayMeta>>;
   readonly bridgesMeta: Readonly<Record<string, GroundBridgeDisplayMeta>>;
   readonly airlinesMeta: Readonly<Record<string, AirlineDisplayMeta>>;
+  readonly manufacturersById: Readonly<Record<string, ManufacturerSeed>>;
+  readonly aircraftModelsById: Readonly<Record<string, AircraftModelSeed>>;
   readonly previewBaseline: PreviewKpiBaseline;
   readonly warnings: readonly string[];
 }

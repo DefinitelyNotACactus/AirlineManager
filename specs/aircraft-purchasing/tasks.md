@@ -12,11 +12,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T2: Wire static aircraft and manufacturer catalog codecs, loader, bundle check, and 4 seed models
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/engine/world/types.ts`, `src/engine/world/resolve.ts`, `src/engine/index.ts`, `src/data/codecs.ts`, `src/data/fetchDataset.ts`, `src/data/index.ts`, `public/data/manifest.json`, `public/data/world/manufacturers.json`, `public/data/world/aircraft-models.json`, `scripts/check-bundle-size.mjs`, `tests/helpers/loadDiskDataset.ts`, `tests/data/`, `tests/engine/world/resolve.test.ts`, `tests/renderer/viewModel.test.ts`
 - **Covers:** R1, R2, AC1, AC2
 - **Done When:** `WorldSeed` and `ResolvedWorld` carry `manufacturers`/`aircraftModels` (`manufacturersById`/`aircraftModelsById`); `src/data/codecs.ts` and `src/data/fetchDataset.ts` decode/encode/fetch `manufacturers.json` and `aircraft-models.json` with FK, canonical UTF-16 `certifications`, year-bound (`<= 2200`), duplicate-ID, and role-geometry validation; `public/data/world/` seeds 3 manufacturers (`airbus`, `boeing`, `comac`) and 4 2026 models (`a320neo`, `b787_9`, `b777f`, `c919`); `scripts/check-bundle-size.mjs` requires `manufacturers` and `aircraftModels` in `worldFiles`; all updated fixture tests and new codec/parity tests pass at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `manufacturers`/`aircraftModels` to `WorldSeed` and `manufacturersById`/`aircraftModelsById` (shallow-cloned, skipping `FORBIDDEN_RECORD_KEYS`) to `ResolvedWorld`. Extended `src/data/codecs.ts` (`codecs.ts` 96.19%/94.85%), `fetchDataset.ts` (98.59%/98.21%), `resolve.ts` (100%/96.91%), `manifest.json`, `check-bundle-size.mjs` (13 JSON, 10.51 KiB gzipped), and seeded `airbus`, `boeing`, `comac` + `a320neo`, `b777f`, `b787_9`, `c919` (`CAAC`-only). Verifier added adversarial codec tests (`15/15` passing), 0 blockers, 2 nits.
 
 ## T3: Implement parametric cabin geometry calculator, default templates, and cabin quality scoring
 

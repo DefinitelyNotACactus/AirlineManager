@@ -44,6 +44,8 @@ function createFixture(basePrefix = '/AirlineManager/data/'): DatasetFixture {
       bridges: 'world/bridges.json',
       affinities: 'world/affinities.json',
       timeline: 'world/timeline.json',
+      manufacturers: 'world/manufacturers.json',
+      aircraftModels: 'world/aircraft-models.json',
     },
     scenarios: {
       default: {
@@ -155,6 +157,39 @@ function createFixture(basePrefix = '/AirlineManager/data/'): DatasetFixture {
     ],
     affinities: [],
     timeline: [],
+    manufacturers: [
+      { id: 'airbus', name: 'Airbus', countryCode: 'FR', foundedYear: 1970, closedYear: null },
+    ],
+    aircraftModels: [
+      {
+        id: 'a320neo',
+        manufacturerId: 'airbus',
+        family: 'A320neo',
+        name: 'Airbus A320neo',
+        role: 'passenger',
+        launchYear: 2016,
+        endOfProductionYear: null,
+        cruiseSpeedKts: 447,
+        rangeKm: 6300,
+        minRunwayFt: 6800,
+        certifications: ['EASA', 'FAA'],
+        cabinLengthIn: 1080,
+        cabinWidthIn: 126,
+        aisleCount: 1,
+        aisleWidthIn: 18,
+        galleyLavLengthIn: 180,
+        maxExitLimit: 194,
+        bellyCargoTons: 16.5,
+        totalCargoTons: 16.5,
+        listPrice: 110_600_000,
+        fuelBurnPerHour: 2400,
+        baseMaintenancePerTurn: 180_000,
+        baseMaintenancePerFlightHour: 620,
+        expectedLifespanTurns: 300,
+        baseLeadTurns: 6,
+        monthlyProductionRate: 12,
+      },
+    ],
   };
 
   const defaultScenarioSeed: ScenarioSeed = {
@@ -204,6 +239,8 @@ function createFixture(basePrefix = '/AirlineManager/data/'): DatasetFixture {
     [`${basePrefix}world/bridges.json`, encodedWorld.value.bridges],
     [`${basePrefix}world/affinities.json`, encodedWorld.value.affinities],
     [`${basePrefix}world/timeline.json`, encodedWorld.value.timeline],
+    [`${basePrefix}world/manufacturers.json`, encodedWorld.value.manufacturers],
+    [`${basePrefix}world/aircraft-models.json`, encodedWorld.value.aircraftModels],
     [`${basePrefix}scenarios/default/scenario.json`, encodedDefault.value.scenario],
     [`${basePrefix}scenarios/default/airlines.json`, encodedDefault.value.airlines],
     [`${basePrefix}scenarios/default/flight-edges.json`, encodedDefault.value.flightEdges],
@@ -291,10 +328,14 @@ describe('fetchWorldDataset', () => {
     }
     expect(result.value.manifest.defaultScenarioId).toBe('default');
     expect(result.value.worldSeed.regions).toHaveLength(2);
+    expect(result.value.worldSeed.manufacturers).toHaveLength(1);
+    expect(result.value.worldSeed.aircraftModels).toHaveLength(1);
     expect(result.value.scenarioSeed.id).toBe('default');
-    expect(calls).toHaveLength(11);
+    expect(calls).toHaveLength(13);
     expect(calls[0]).toBe('/AirlineManager/data/manifest.json');
     expect(calls).toContain('/AirlineManager/data/world/regions.json');
+    expect(calls).toContain('/AirlineManager/data/world/manufacturers.json');
+    expect(calls).toContain('/AirlineManager/data/world/aircraft-models.json');
     expect(calls).toContain('/AirlineManager/data/scenarios/default/brand-memories.json');
   });
 
@@ -449,6 +490,8 @@ describe('fetchWorldDataset', () => {
     'world/bridges.json',
     'world/affinities.json',
     'world/timeline.json',
+    'world/manufacturers.json',
+    'world/aircraft-models.json',
     'scenarios/default/scenario.json',
     'scenarios/default/airlines.json',
     'scenarios/default/flight-edges.json',
@@ -545,7 +588,7 @@ describe('fetchWorldDataset', () => {
       signal: liveController.signal,
     });
     expect(okResult.ok).toBe(true);
-    expect(seenSignals).toHaveLength(11);
+    expect(seenSignals).toHaveLength(13);
     for (const signal of seenSignals) {
       expect(signal).toBe(liveController.signal);
     }
@@ -571,7 +614,7 @@ describe('fetchWorldDataset', () => {
     expect(midCalls).toEqual(['/AirlineManager/data/manifest.json']);
   });
 
-  it('dispatches all 10 world and scenario fetches concurrently only after manifest resolves', async () => {
+  it('dispatches all 12 world and scenario fetches concurrently only after manifest resolves', async () => {
     const fixture = createFixture('/AirlineManager/data/');
     const pendingResolvers: (() => void)[] = [];
     const calls: string[] = [];
@@ -604,9 +647,9 @@ describe('fetchWorldDataset', () => {
     releaseManifest?.();
 
     await vi.waitFor(() => {
-      expect(pendingResolvers).toHaveLength(10);
+      expect(pendingResolvers).toHaveLength(12);
     });
-    expect(calls).toHaveLength(11);
+    expect(calls).toHaveLength(13);
 
     for (const resolve of pendingResolvers) {
       resolve();
@@ -665,7 +708,7 @@ describe('fetchWorldDataset', () => {
       fetchFn: receiverCheckingFetch,
     });
     expect(okResult.ok).toBe(true);
-    expect(observedThis).toHaveLength(11);
+    expect(observedThis).toHaveLength(13);
     for (const receiver of observedThis) {
       expect(receiver).toBeUndefined();
     }

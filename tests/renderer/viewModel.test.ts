@@ -344,6 +344,8 @@ function makeFixtureWorld(): ResolvedWorld {
       'air-1': { id: 'air-1', name: 'Meridian Test', iataCode: 'MT', colorHex: 0x38bdf8 },
       'air-2': { id: 'air-2', name: 'Beta Air', iataCode: 'BA', colorHex: 0xfbbf24 },
     },
+    manufacturersById: {},
+    aircraftModelsById: {},
     previewBaseline: {
       cash: 1,
       profitLoss: 2,

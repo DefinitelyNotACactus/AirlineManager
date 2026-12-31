@@ -35,6 +35,8 @@ function createValidManifest(): DatasetManifest {
       bridges: 'world/bridges.json',
       affinities: 'world/affinities.json',
       timeline: 'world/timeline.json',
+      manufacturers: 'world/manufacturers.json',
+      aircraftModels: 'world/aircraft-models.json',
     },
     scenarios: {
       default: {
@@ -168,6 +170,68 @@ function createValidWorldSeed(): WorldSeed {
         field: 'population',
         op: 'mul',
         value: 1.02,
+      },
+    ],
+    manufacturers: [
+      { id: 'boeing', name: 'Boeing', countryCode: 'US', foundedYear: 1916, closedYear: null },
+      { id: 'airbus', name: 'Airbus', countryCode: 'FR', foundedYear: 1970, closedYear: null },
+    ],
+    aircraftModels: [
+      {
+        id: 'b777f',
+        manufacturerId: 'boeing',
+        family: '777',
+        name: 'Boeing 777F',
+        role: 'freighter',
+        launchYear: 2009,
+        endOfProductionYear: null,
+        cruiseSpeedKts: 484,
+        rangeKm: 9200,
+        minRunwayFt: 9800,
+        certifications: ['FAA', 'EASA'],
+        cabinLengthIn: 0,
+        cabinWidthIn: 0,
+        aisleCount: 0,
+        aisleWidthIn: 0,
+        galleyLavLengthIn: 0,
+        maxExitLimit: 0,
+        bellyCargoTons: 0,
+        totalCargoTons: 102,
+        listPrice: 352_300_000,
+        fuelBurnPerHour: 6800,
+        baseMaintenancePerTurn: 420_000,
+        baseMaintenancePerFlightHour: 1450,
+        expectedLifespanTurns: 360,
+        baseLeadTurns: 10,
+        monthlyProductionRate: 3,
+      },
+      {
+        id: 'a320neo',
+        manufacturerId: 'airbus',
+        family: 'A320neo',
+        name: 'Airbus A320neo',
+        role: 'passenger',
+        launchYear: 2016,
+        endOfProductionYear: null,
+        cruiseSpeedKts: 447,
+        rangeKm: 6300,
+        minRunwayFt: 6800,
+        certifications: ['FAA', 'CAAC', 'EASA'],
+        cabinLengthIn: 1080,
+        cabinWidthIn: 126,
+        aisleCount: 1,
+        aisleWidthIn: 18,
+        galleyLavLengthIn: 180,
+        maxExitLimit: 194,
+        bellyCargoTons: 16.5,
+        totalCargoTons: 16.5,
+        listPrice: 110_600_000,
+        fuelBurnPerHour: 2400,
+        baseMaintenancePerTurn: 180_000,
+        baseMaintenancePerFlightHour: 620,
+        expectedLifespanTurns: 300,
+        baseLeadTurns: 6,
+        monthlyProductionRate: 12,
       },
     ],
   };
@@ -390,6 +454,10 @@ describe('world seed codec', () => {
       'reg-par|apt-cdg',
     ]);
     expect(encoded.value.timeline.rows.map((r) => r[0])).toEqual(['ev-pop', 'ev-rwy']);
+    expect(encoded.value.manufacturers.rows.map((r) => r[0])).toEqual(['airbus', 'boeing']);
+    expect(encoded.value.aircraftModels.rows.map((r) => r[0])).toEqual(['a320neo', 'b777f']);
+    expect(encoded.value.aircraftModels.rows[0]?.[10]).toBe('CAAC|EASA|FAA');
+    expect(encoded.value.aircraftModels.rows[1]?.[10]).toBe('EASA|FAA');
 
     const decoded = decodeWorldSeed(encoded.value, {
       datasetVersion: seed.datasetVersion,
@@ -402,6 +470,10 @@ describe('world seed codec', () => {
     }
     expect(decoded.value.regions.map((r) => r.id)).toEqual(['reg-lon', 'reg-par']);
     expect(decoded.value.timeline.map((e) => e.id)).toEqual(['ev-pop', 'ev-rwy']);
+    expect(decoded.value.manufacturers.map((m) => m.id)).toEqual(['airbus', 'boeing']);
+    expect(decoded.value.aircraftModels.map((m) => m.id)).toEqual(['a320neo', 'b777f']);
+    expect(decoded.value.aircraftModels[0]?.certifications).toEqual(['CAAC', 'EASA', 'FAA']);
+    expect(decoded.value.aircraftModels[1]?.certifications).toEqual(['EASA', 'FAA']);
   });
 
   it('supports every valid R4 timeline matrix combination', () => {
@@ -1453,6 +1525,413 @@ describe('scenario seed codec', () => {
     expect(emptyEraScenario.ok).toBe(true);
     if (emptyEraScenario.ok) {
       expect(emptyEraScenario.value.eraConfig).toEqual({});
+    }
+  });
+
+  it('validates manufacturer and aircraft model constraints on encode and decode', () => {
+    const baseSeed = createValidWorldSeed();
+    const meta = {
+      datasetVersion: baseSeed.datasetVersion,
+      asOf: baseSeed.asOf,
+      baseYear: baseSeed.baseYear,
+    };
+    const encoded = encodeWorldSeed(baseSeed);
+    expect(encoded.ok).toBe(true);
+    if (!encoded.ok) {
+      return;
+    }
+
+    const dupManufacturer = decodeWorldSeed(
+      {
+        ...encoded.value,
+        manufacturers: appendRow(encoded.value.manufacturers, [
+          'airbus',
+          'Airbus Copy',
+          'FR',
+          1970,
+          null,
+        ]),
+      },
+      meta,
+    );
+    expect(dupManufacturer.ok).toBe(false);
+
+    const badManufacturerYears = decodeWorldSeed(
+      {
+        ...encoded.value,
+        manufacturers: replaceRow(encoded.value.manufacturers, 0, 'closedYear', 1969),
+      },
+      meta,
+    );
+    expect(badManufacturerYears.ok).toBe(false);
+
+    const outOfRangeManufacturerYear = decodeWorldSeed(
+      {
+        ...encoded.value,
+        manufacturers: replaceRow(encoded.value.manufacturers, 0, 'foundedYear', 1849),
+      },
+      meta,
+    );
+    expect(outOfRangeManufacturerYear.ok).toBe(false);
+
+    const dupModel = decodeWorldSeed(
+      {
+        ...encoded.value,
+        aircraftModels: appendRow(
+          encoded.value.aircraftModels,
+          encoded.value.aircraftModels.rows[0] ?? [],
+        ),
+      },
+      meta,
+    );
+    expect(dupModel.ok).toBe(false);
+
+    const unknownManufacturer = decodeWorldSeed(
+      {
+        ...encoded.value,
+        aircraftModels: replaceRow(encoded.value.aircraftModels, 0, 'manufacturerId', 'embraer'),
+      },
+      meta,
+    );
+    expect(unknownManufacturer.ok).toBe(false);
+
+    const badProdYears = decodeWorldSeed(
+      {
+        ...encoded.value,
+        aircraftModels: replaceRow(encoded.value.aircraftModels, 0, 'endOfProductionYear', 2015),
+      },
+      meta,
+    );
+    expect(badProdYears.ok).toBe(false);
+
+    for (const badCerts of ['', 'FAA|INVALID', 'FAA|FAA']) {
+      const badCertDecode = decodeWorldSeed(
+        {
+          ...encoded.value,
+          aircraftModels: replaceRow(encoded.value.aircraftModels, 0, 'certifications', badCerts),
+        },
+        meta,
+      );
+      expect(badCertDecode.ok).toBe(false);
+    }
+
+    const unsortedCertsDecode = decodeWorldSeed(
+      {
+        ...encoded.value,
+        aircraftModels: replaceRow(encoded.value.aircraftModels, 0, 'certifications', 'FAA|CAAC'),
+      },
+      meta,
+    );
+    expect(unsortedCertsDecode.ok).toBe(true);
+    if (unsortedCertsDecode.ok) {
+      expect(unsortedCertsDecode.value.aircraftModels[0]?.certifications).toEqual(['CAAC', 'FAA']);
+    }
+
+    const passengerModel = baseSeed.aircraftModels.find((m) => m.id === 'a320neo');
+    const freighterModel = baseSeed.aircraftModels.find((m) => m.id === 'b777f');
+    expect(passengerModel).toBeDefined();
+    expect(freighterModel).toBeDefined();
+    if (passengerModel === undefined || freighterModel === undefined) {
+      return;
+    }
+
+    expect(
+      encodeWorldSeed({
+        ...baseSeed,
+        aircraftModels: [{ ...passengerModel, certifications: [] }, freighterModel],
+      }).ok,
+    ).toBe(false);
+    expect(
+      encodeWorldSeed({
+        ...baseSeed,
+        aircraftModels: [{ ...passengerModel, certifications: ['FAA', 'FAA'] }, freighterModel],
+      }).ok,
+    ).toBe(false);
+    expect(
+      encodeWorldSeed({
+        ...baseSeed,
+        aircraftModels: [
+          {
+            ...passengerModel,
+            certifications: ['FAA', 'INVALID' as unknown as 'FAA'],
+          },
+          freighterModel,
+        ],
+      }).ok,
+    ).toBe(false);
+
+    const invalidFreighterCases: readonly (typeof freighterModel)[] = [
+      { ...freighterModel, maxExitLimit: 1 },
+      { ...freighterModel, aisleCount: 1 },
+      { ...freighterModel, bellyCargoTons: 5 },
+      { ...freighterModel, totalCargoTons: 0 },
+    ];
+    for (const invalidFreighter of invalidFreighterCases) {
+      expect(
+        encodeWorldSeed({
+          ...baseSeed,
+          aircraftModels: [passengerModel, invalidFreighter],
+        }).ok,
+      ).toBe(false);
+    }
+
+    const invalidPassengerCases: readonly (typeof passengerModel)[] = [
+      { ...passengerModel, maxExitLimit: 0 },
+      { ...passengerModel, galleyLavLengthIn: passengerModel.cabinLengthIn },
+      { ...passengerModel, aisleWidthIn: passengerModel.cabinWidthIn },
+      { ...passengerModel, totalCargoTons: passengerModel.bellyCargoTons + 1 },
+    ];
+    for (const invalidPassenger of invalidPassengerCases) {
+      expect(
+        encodeWorldSeed({
+          ...baseSeed,
+          aircraftModels: [invalidPassenger, freighterModel],
+        }).ok,
+      ).toBe(false);
+    }
+
+    const validCombi = {
+      ...passengerModel,
+      id: 'b747_combi',
+      role: 'combi' as const,
+      bellyCargoTons: 15,
+      totalCargoTons: 40,
+    };
+    const encodedCombi = encodeWorldSeed({
+      ...baseSeed,
+      aircraftModels: [validCombi, freighterModel],
+    });
+    expect(encodedCombi.ok).toBe(true);
+
+    const invalidCombiCases = [
+      { ...validCombi, maxExitLimit: 0 },
+      { ...validCombi, galleyLavLengthIn: validCombi.cabinLengthIn },
+      { ...validCombi, aisleWidthIn: validCombi.cabinWidthIn },
+      { ...validCombi, totalCargoTons: 10 },
+      { ...validCombi, bellyCargoTons: 0, totalCargoTons: 0 },
+    ];
+    for (const invalidCombi of invalidCombiCases) {
+      expect(
+        encodeWorldSeed({
+          ...baseSeed,
+          aircraftModels: [invalidCombi, freighterModel],
+        }).ok,
+      ).toBe(false);
+    }
+  });
+
+  it('rejects malformed certification tokens, direct decode role violations, non-finite numbers, and leaked errors', () => {
+    const baseSeed = createValidWorldSeed();
+    const meta = {
+      datasetVersion: baseSeed.datasetVersion,
+      asOf: baseSeed.asOf,
+      baseYear: baseSeed.baseYear,
+    };
+    const encoded = encodeWorldSeed(baseSeed);
+    expect(encoded.ok).toBe(true);
+    if (!encoded.ok) {
+      return;
+    }
+
+    const assertCalm = (result: { readonly ok: boolean; readonly message?: string }): void => {
+      expect(result.ok).toBe(false);
+      if (!result.ok && result.message !== undefined) {
+        expect(result.message.length).toBeGreaterThan(0);
+        expect(result.message).not.toMatch(/Zod|Error:|stack|TypeError|SyntaxError/i);
+      }
+    };
+
+    for (const badCerts of [
+      'FAA|',
+      '|FAA',
+      'FAA||EASA',
+      ' FAA',
+      'FAA ',
+      ' FAA|EASA',
+      '__proto__',
+      'constructor',
+      'toString',
+      '   ',
+    ]) {
+      assertCalm(
+        decodeWorldSeed(
+          {
+            ...encoded.value,
+            aircraftModels: replaceRow(encoded.value.aircraftModels, 0, 'certifications', badCerts),
+          },
+          meta,
+        ),
+      );
+    }
+
+    const passengerModel = baseSeed.aircraftModels.find((m) => m.id === 'a320neo');
+    const freighterModel = baseSeed.aircraftModels.find((m) => m.id === 'b777f');
+    expect(passengerModel).toBeDefined();
+    expect(freighterModel).toBeDefined();
+    if (passengerModel === undefined || freighterModel === undefined) {
+      return;
+    }
+
+    const unsortedInput = ['FAA', 'DEFAULT', 'CAAC'] as const;
+    const certsCopy = [...unsortedInput];
+    const encodedDefault = encodeWorldSeed({
+      ...baseSeed,
+      aircraftModels: [{ ...passengerModel, certifications: certsCopy }, freighterModel],
+    });
+    expect(encodedDefault.ok).toBe(true);
+    expect(certsCopy).toEqual(['FAA', 'DEFAULT', 'CAAC']);
+    if (encodedDefault.ok) {
+      expect(encodedDefault.value.aircraftModels.rows[0]?.[10]).toBe('CAAC|DEFAULT|FAA');
+    }
+
+    assertCalm(
+      decodeWorldSeed(
+        {
+          ...encoded.value,
+          aircraftModels: replaceRow(encoded.value.aircraftModels, 1, 'maxExitLimit', 1),
+        },
+        meta,
+      ),
+    );
+    assertCalm(
+      decodeWorldSeed(
+        {
+          ...encoded.value,
+          aircraftModels: replaceRow(encoded.value.aircraftModels, 0, 'totalCargoTons', 99),
+        },
+        meta,
+      ),
+    );
+    assertCalm(
+      decodeWorldSeed(
+        {
+          ...encoded.value,
+          aircraftModels: replaceRow(
+            replaceRow(
+              replaceRow(encoded.value.aircraftModels, 0, 'role', 'combi'),
+              0,
+              'bellyCargoTons',
+              20,
+            ),
+            0,
+            'totalCargoTons',
+            10,
+          ),
+        },
+        meta,
+      ),
+    );
+
+    for (const nonFinite of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      assertCalm(
+        decodeWorldSeed(
+          {
+            ...encoded.value,
+            aircraftModels: replaceRow(encoded.value.aircraftModels, 0, 'rangeKm', nonFinite),
+          },
+          meta,
+        ),
+      );
+      assertCalm(
+        encodeWorldSeed({
+          ...baseSeed,
+          aircraftModels: [{ ...passengerModel, rangeKm: nonFinite }, freighterModel],
+        }),
+      );
+      assertCalm(
+        encodeWorldSeed({
+          ...baseSeed,
+          aircraftModels: [{ ...passengerModel, totalCargoTons: nonFinite }, freighterModel],
+        }),
+      );
+    }
+
+    expect(
+      encodeWorldSeed({
+        ...baseSeed,
+        manufacturers: [
+          { id: 'airbus', name: 'Airbus', countryCode: 'FR', foundedYear: 1850, closedYear: 1850 },
+          { id: 'boeing', name: 'Boeing', countryCode: 'US', foundedYear: 1916, closedYear: 2200 },
+        ],
+        aircraftModels: [
+          { ...passengerModel, launchYear: 1900, endOfProductionYear: 1900 },
+          { ...freighterModel, launchYear: 2009, endOfProductionYear: 2200 },
+        ],
+      }).ok,
+    ).toBe(true);
+
+    for (const badYear of [1849, 2201]) {
+      assertCalm(
+        encodeWorldSeed({
+          ...baseSeed,
+          manufacturers: [
+            {
+              id: 'airbus',
+              name: 'Airbus',
+              countryCode: 'FR',
+              foundedYear: badYear,
+              closedYear: null,
+            },
+            {
+              id: 'boeing',
+              name: 'Boeing',
+              countryCode: 'US',
+              foundedYear: 1916,
+              closedYear: null,
+            },
+          ],
+        }),
+      );
+    }
+    for (const badLaunch of [1899, 2201]) {
+      assertCalm(
+        encodeWorldSeed({
+          ...baseSeed,
+          aircraftModels: [
+            { ...passengerModel, launchYear: badLaunch, endOfProductionYear: null },
+            freighterModel,
+          ],
+        }),
+      );
+    }
+    assertCalm(
+      encodeWorldSeed({
+        ...baseSeed,
+        aircraftModels: [{ ...passengerModel, manufacturerId: 'unknown' }, freighterModel],
+      }),
+    );
+    assertCalm(
+      encodeWorldSeed({
+        ...baseSeed,
+        manufacturers: [
+          { id: 'airbus', name: 'Airbus', countryCode: 'FR', foundedYear: 1970, closedYear: null },
+          { id: 'boeing', name: 'Boeing', countryCode: 'US', foundedYear: 1916, closedYear: null },
+          { id: 'airbus', name: 'Dup', countryCode: 'FR', foundedYear: 1970, closedYear: null },
+        ],
+      }),
+    );
+    for (const forbidden of ['__proto__', 'constructor', 'prototype']) {
+      assertCalm(
+        encodeWorldSeed({
+          ...baseSeed,
+          manufacturers: [
+            ...baseSeed.manufacturers,
+            {
+              id: forbidden,
+              name: 'Bad',
+              countryCode: 'US',
+              foundedYear: 1950,
+              closedYear: null,
+            },
+          ],
+        }),
+      );
+      assertCalm(
+        encodeWorldSeed({
+          ...baseSeed,
+          aircraftModels: [...baseSeed.aircraftModels, { ...passengerModel, id: forbidden }],
+        }),
+      );
     }
   });
 });

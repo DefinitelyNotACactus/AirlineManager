@@ -10,6 +10,8 @@ import {
 import type {
   AccessType,
   AffinitySeed,
+  AircraftModelSeed,
+  AircraftRole,
   AirlineDisplayMeta,
   AirportSeed,
   AllianceGroup,
@@ -20,9 +22,11 @@ import type {
   EraConfig,
   FlightEdge,
   GroundBridgeSeed,
+  ManufacturerSeed,
   PreviewKpiBaseline,
   RegionalBrandMemory,
   RegionSeed,
+  RegulatoryAuthority,
   ScenarioSeed,
   TimelineEvent,
   WorldSeed,
@@ -41,6 +45,8 @@ export interface WorldFileMap {
   readonly bridges: string;
   readonly affinities: string;
   readonly timeline: string;
+  readonly manufacturers: string;
+  readonly aircraftModels: string;
 }
 
 export interface ScenarioFileMap {
@@ -68,6 +74,8 @@ export interface RawWorldFiles {
   readonly bridges: unknown;
   readonly affinities: unknown;
   readonly timeline: unknown;
+  readonly manufacturers: unknown;
+  readonly aircraftModels: unknown;
 }
 
 export interface RawScenarioFiles {
@@ -102,6 +110,8 @@ export interface EncodedWorldFiles {
   readonly bridges: TabularFile;
   readonly affinities: TabularFile;
   readonly timeline: TabularFile;
+  readonly manufacturers: TabularFile;
+  readonly aircraftModels: TabularFile;
 }
 
 export interface EncodedScenarioSingleton {
@@ -184,6 +194,37 @@ const TIMELINE_COLUMNS = [
   'field',
   'op',
   'value',
+] as const;
+
+const MANUFACTURER_COLUMNS = ['id', 'name', 'countryCode', 'foundedYear', 'closedYear'] as const;
+
+const AIRCRAFT_MODEL_COLUMNS = [
+  'id',
+  'manufacturerId',
+  'family',
+  'name',
+  'role',
+  'launchYear',
+  'endOfProductionYear',
+  'cruiseSpeedKts',
+  'rangeKm',
+  'minRunwayFt',
+  'certifications',
+  'cabinLengthIn',
+  'cabinWidthIn',
+  'aisleCount',
+  'aisleWidthIn',
+  'galleyLavLengthIn',
+  'maxExitLimit',
+  'bellyCargoTons',
+  'totalCargoTons',
+  'listPrice',
+  'fuelBurnPerHour',
+  'baseMaintenancePerTurn',
+  'baseMaintenancePerFlightHour',
+  'expectedLifespanTurns',
+  'baseLeadTurns',
+  'monthlyProductionRate',
 ] as const;
 
 const AIRLINE_COLUMNS = ['id', 'name', 'iataCode', 'colorHex'] as const;
@@ -305,6 +346,134 @@ function parseColorHex(hex: string): number {
   return Number.parseInt(hex.slice(1), 16);
 }
 
+function parseRegulatoryAuthority(token: string): RegulatoryAuthority | null {
+  switch (token) {
+    case 'FAA':
+    case 'EASA':
+    case 'CAAC':
+    case 'ANAC':
+    case 'UK_CAA':
+    case 'JCAB':
+    case 'DEFAULT':
+      return token;
+    default:
+      return null;
+  }
+}
+
+function parseCertifications(raw: string): DataResult<readonly RegulatoryAuthority[]> {
+  if (raw.length === 0) {
+    return {
+      ok: false,
+      message: 'Aircraft model must list at least one regulatory certification.',
+    };
+  }
+  const tokens = raw.split('|');
+  const seen = new Set<RegulatoryAuthority>();
+  const parsed: RegulatoryAuthority[] = [];
+  for (const token of tokens) {
+    const authority = parseRegulatoryAuthority(token);
+    if (authority === null) {
+      return {
+        ok: false,
+        message: 'Aircraft model contains an unsupported regulatory certification.',
+      };
+    }
+    if (seen.has(authority)) {
+      return {
+        ok: false,
+        message: 'Aircraft model contains duplicate regulatory certifications.',
+      };
+    }
+    seen.add(authority);
+    parsed.push(authority);
+  }
+  parsed.sort(compareUtf16);
+  return { ok: true, value: parsed };
+}
+
+function serializeCertifications(
+  certifications: readonly RegulatoryAuthority[],
+): DataResult<string> {
+  if (certifications.length === 0) {
+    return {
+      ok: false,
+      message: 'Aircraft model must list at least one regulatory certification.',
+    };
+  }
+  const seen = new Set<RegulatoryAuthority>();
+  const normalized: RegulatoryAuthority[] = [];
+  for (const token of certifications) {
+    const authority = parseRegulatoryAuthority(token);
+    if (authority === null) {
+      return {
+        ok: false,
+        message: 'Aircraft model contains an unsupported regulatory certification.',
+      };
+    }
+    if (seen.has(authority)) {
+      return {
+        ok: false,
+        message: 'Aircraft model contains duplicate regulatory certifications.',
+      };
+    }
+    seen.add(authority);
+    normalized.push(authority);
+  }
+  normalized.sort(compareUtf16);
+  return { ok: true, value: normalized.join('|') };
+}
+
+function validateAircraftModelInvariants(
+  model: Readonly<Omit<AircraftModelSeed, 'certifications'>>,
+): DataResult<true> {
+  if (model.endOfProductionYear !== null && model.endOfProductionYear < model.launchYear) {
+    return { ok: false, message: 'Aircraft model production years are invalid.' };
+  }
+  switch (model.role) {
+    case 'freighter':
+      if (
+        model.maxExitLimit !== 0 ||
+        model.aisleCount !== 0 ||
+        model.bellyCargoTons !== 0 ||
+        model.totalCargoTons <= 0
+      ) {
+        return {
+          ok: false,
+          message: 'Freighter aircraft model geometry or cargo configuration is invalid.',
+        };
+      }
+      return { ok: true, value: true };
+    case 'passenger':
+      if (
+        model.maxExitLimit < 1 ||
+        model.cabinLengthIn <= model.galleyLavLengthIn ||
+        model.cabinWidthIn <= model.aisleCount * model.aisleWidthIn ||
+        model.totalCargoTons !== model.bellyCargoTons
+      ) {
+        return {
+          ok: false,
+          message: 'Passenger aircraft model geometry or cargo configuration is invalid.',
+        };
+      }
+      return { ok: true, value: true };
+    case 'combi':
+      if (
+        model.maxExitLimit < 1 ||
+        model.cabinLengthIn <= model.galleyLavLengthIn ||
+        model.cabinWidthIn <= model.aisleCount * model.aisleWidthIn ||
+        model.totalCargoTons < model.bellyCargoTons ||
+        model.totalCargoTons <= 0
+      ) {
+        return {
+          ok: false,
+          message: 'Combi aircraft model geometry or cargo configuration is invalid.',
+        };
+      }
+      return { ok: true, value: true };
+  }
+}
+
 const nonEmptyStringSchema = z.string().refine((value) => value.trim().length > 0);
 
 const entityIdSchema = z
@@ -355,6 +524,8 @@ const worldFileMapSchema: z.ZodType<WorldFileMap> = plainStrictObject(
     bridges: relativeDataPathSchema,
     affinities: relativeDataPathSchema,
     timeline: relativeDataPathSchema,
+    manufacturers: relativeDataPathSchema,
+    aircraftModels: relativeDataPathSchema,
   }),
 );
 
@@ -466,6 +637,47 @@ const timelineColumnsSchema = {
   field: z.string(),
   op: z.enum(['mul', 'add', 'floor', 'ceil', 'set', 'lifecycle']),
   value: z.union([z.number(), z.boolean(), z.null()]),
+};
+
+const aircraftRoleSchema: z.ZodType<AircraftRole> = z.enum(['passenger', 'freighter', 'combi']);
+
+const aisleCountSchema: z.ZodType<0 | 1 | 2> = z.union([z.literal(0), z.literal(1), z.literal(2)]);
+
+const manufacturerColumnsSchema = {
+  id: entityIdSchema,
+  name: nonEmptyStringSchema,
+  countryCode: countryCodeSchema,
+  foundedYear: z.number().int().min(1850).max(2200),
+  closedYear: z.number().int().min(1850).max(2200).nullable(),
+};
+
+const aircraftModelColumnsSchema = {
+  id: entityIdSchema,
+  manufacturerId: entityIdSchema,
+  family: nonEmptyStringSchema,
+  name: nonEmptyStringSchema,
+  role: aircraftRoleSchema,
+  launchYear: z.number().int().min(1900).max(2200),
+  endOfProductionYear: z.number().int().min(1900).max(2200).nullable(),
+  cruiseSpeedKts: z.number().gt(0),
+  rangeKm: z.number().gt(0),
+  minRunwayFt: z.number().int().min(1),
+  certifications: nonEmptyStringSchema,
+  cabinLengthIn: z.number().min(0),
+  cabinWidthIn: z.number().min(0),
+  aisleCount: aisleCountSchema,
+  aisleWidthIn: z.number().min(0),
+  galleyLavLengthIn: z.number().min(0),
+  maxExitLimit: z.number().int().min(0),
+  bellyCargoTons: z.number().min(0),
+  totalCargoTons: z.number().min(0),
+  listPrice: z.number().gt(0),
+  fuelBurnPerHour: z.number().gt(0),
+  baseMaintenancePerTurn: z.number().min(0),
+  baseMaintenancePerFlightHour: z.number().min(0),
+  expectedLifespanTurns: z.number().int().min(1),
+  baseLeadTurns: z.number().int().min(1),
+  monthlyProductionRate: z.number().gt(0),
 };
 
 const airlineColumnsSchema = {
@@ -939,6 +1151,83 @@ export function decodeWorldSeed(
     timeline.push(event);
   }
 
+  const manufacturersResult = decodeTable(
+    rawWorld.manufacturers,
+    'manufacturers',
+    manufacturerColumnsSchema,
+  );
+  if (!manufacturersResult.ok) {
+    return manufacturersResult;
+  }
+  const manufacturerIds = new Set<string>();
+  const manufacturers: ManufacturerSeed[] = [];
+  for (const row of manufacturersResult.value) {
+    if (manufacturerIds.has(row.id)) {
+      return { ok: false, message: 'World data contains duplicate manufacturer entries.' };
+    }
+    if (row.closedYear !== null && row.closedYear < row.foundedYear) {
+      return { ok: false, message: 'Manufacturer operating years are invalid.' };
+    }
+    manufacturerIds.add(row.id);
+    manufacturers.push(row);
+  }
+
+  const aircraftModelsResult = decodeTable(
+    rawWorld.aircraftModels,
+    'aircraft_models',
+    aircraftModelColumnsSchema,
+  );
+  if (!aircraftModelsResult.ok) {
+    return aircraftModelsResult;
+  }
+  const aircraftModelIds = new Set<string>();
+  const aircraftModels: AircraftModelSeed[] = [];
+  for (const row of aircraftModelsResult.value) {
+    if (aircraftModelIds.has(row.id)) {
+      return { ok: false, message: 'World data contains duplicate aircraft model entries.' };
+    }
+    if (!manufacturerIds.has(row.manufacturerId)) {
+      return { ok: false, message: 'Aircraft model references an unknown manufacturer.' };
+    }
+    const certificationsResult = parseCertifications(row.certifications);
+    if (!certificationsResult.ok) {
+      return certificationsResult;
+    }
+    const invariantResult = validateAircraftModelInvariants(row);
+    if (!invariantResult.ok) {
+      return invariantResult;
+    }
+    aircraftModelIds.add(row.id);
+    aircraftModels.push({
+      id: row.id,
+      manufacturerId: row.manufacturerId,
+      family: row.family,
+      name: row.name,
+      role: row.role,
+      launchYear: row.launchYear,
+      endOfProductionYear: row.endOfProductionYear,
+      cruiseSpeedKts: row.cruiseSpeedKts,
+      rangeKm: row.rangeKm,
+      minRunwayFt: row.minRunwayFt,
+      certifications: certificationsResult.value,
+      cabinLengthIn: row.cabinLengthIn,
+      cabinWidthIn: row.cabinWidthIn,
+      aisleCount: row.aisleCount,
+      aisleWidthIn: row.aisleWidthIn,
+      galleyLavLengthIn: row.galleyLavLengthIn,
+      maxExitLimit: row.maxExitLimit,
+      bellyCargoTons: row.bellyCargoTons,
+      totalCargoTons: row.totalCargoTons,
+      listPrice: row.listPrice,
+      fuelBurnPerHour: row.fuelBurnPerHour,
+      baseMaintenancePerTurn: row.baseMaintenancePerTurn,
+      baseMaintenancePerFlightHour: row.baseMaintenancePerFlightHour,
+      expectedLifespanTurns: row.expectedLifespanTurns,
+      baseLeadTurns: row.baseLeadTurns,
+      monthlyProductionRate: row.monthlyProductionRate,
+    });
+  }
+
   return {
     ok: true,
     value: {
@@ -950,6 +1239,8 @@ export function decodeWorldSeed(
       bridges,
       affinities,
       timeline,
+      manufacturers,
+      aircraftModels,
     },
   };
 }
@@ -1244,12 +1535,79 @@ export function encodeWorldSeed(worldSeed: WorldSeed): DataResult<EncodedWorldFi
     return timelineFile;
   }
 
+  const sortedManufacturers = [...worldSeed.manufacturers].sort((left, right) =>
+    compareUtf16(left.id, right.id),
+  );
+  const manufacturersFile = encodeTable(
+    'manufacturers',
+    MANUFACTURER_COLUMNS,
+    sortedManufacturers.map((manufacturer) => [
+      manufacturer.id,
+      manufacturer.name,
+      manufacturer.countryCode,
+      manufacturer.foundedYear,
+      manufacturer.closedYear,
+    ]),
+  );
+  if (!manufacturersFile.ok) {
+    return manufacturersFile;
+  }
+
+  const sortedModels = [...worldSeed.aircraftModels].sort((left, right) =>
+    compareUtf16(left.id, right.id),
+  );
+  const modelRows: (readonly unknown[])[] = [];
+  for (const model of sortedModels) {
+    const certificationsResult = serializeCertifications(model.certifications);
+    if (!certificationsResult.ok) {
+      return certificationsResult;
+    }
+    const invariantResult = validateAircraftModelInvariants(model);
+    if (!invariantResult.ok) {
+      return invariantResult;
+    }
+    modelRows.push([
+      model.id,
+      model.manufacturerId,
+      model.family,
+      model.name,
+      model.role,
+      model.launchYear,
+      model.endOfProductionYear,
+      model.cruiseSpeedKts,
+      model.rangeKm,
+      model.minRunwayFt,
+      certificationsResult.value,
+      model.cabinLengthIn,
+      model.cabinWidthIn,
+      model.aisleCount,
+      model.aisleWidthIn,
+      model.galleyLavLengthIn,
+      model.maxExitLimit,
+      model.bellyCargoTons,
+      model.totalCargoTons,
+      model.listPrice,
+      model.fuelBurnPerHour,
+      model.baseMaintenancePerTurn,
+      model.baseMaintenancePerFlightHour,
+      model.expectedLifespanTurns,
+      model.baseLeadTurns,
+      model.monthlyProductionRate,
+    ]);
+  }
+  const aircraftModelsFile = encodeTable('aircraft_models', AIRCRAFT_MODEL_COLUMNS, modelRows);
+  if (!aircraftModelsFile.ok) {
+    return aircraftModelsFile;
+  }
+
   const encoded: EncodedWorldFiles = {
     regions: regionsFile.value,
     airports: airportsFile.value,
     bridges: bridgesFile.value,
     affinities: affinitiesFile.value,
     timeline: timelineFile.value,
+    manufacturers: manufacturersFile.value,
+    aircraftModels: aircraftModelsFile.value,
   };
   const roundTripCheck = decodeWorldSeed(encoded, {
     datasetVersion: worldSeed.datasetVersion,
