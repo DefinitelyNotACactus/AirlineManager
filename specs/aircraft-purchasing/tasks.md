@@ -44,11 +44,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T6: Implement airframe turn lifecycle and shared block-time helper
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/engine/fleet/config.ts`, `src/engine/fleet/types.ts`, `src/engine/fleet/lifecycle.ts`, `src/engine/index.ts`, `tests/engine/fleet/lifecycle.test.ts`
 - **Covers:** R1, R5, AC1, AC5
 - **Done When:** `computeBlockMinutes(distanceKm, cruiseSpeedKts)` and `advanceFleetTurn(fleet, nextTurn, context)` transition `on_order -> active` at `deliveryTurn` (decrementing `queuedUnits` clamped `>= 0`, `0` operating cost on delivery turn), accumulate `nextAgeTurns` and `flightHours`, degrade `condition` using `nextAgeTurns` for active and stored airframes, retire expired/worn airframes while removing their `routeAssignments`, compute `FleetEconomicsSummary` using pre-retirement operating status and post-turn market value, and emit UTF-16-sorted delivery and retirement `FleetTurnNotification`s without mutating input state; unit tests pass at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added lifecycle constants (`config.ts`), types (`types.ts`: `FleetTurnContext`, `FleetTurnNotificationKind`, `FleetTurnNotification`, `FleetTurnResult`), and `src/engine/fleet/lifecycle.ts` (`computeBlockMinutes`, `advanceFleetTurn`), re-exported via `src/engine/index.ts`. Coverage: `lifecycle.ts` 99.15%/95.23%, `config.ts` and `types.ts` 100%/100%. Verifier added 4 adversarial tests (`17/17` passing in `lifecycle.test.ts`), 0 blockers, 4 nits.
 
 ## T7: Implement operational/regulatory route validation and passenger FlightEdge projection
 

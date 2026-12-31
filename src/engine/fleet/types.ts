@@ -1,3 +1,4 @@
+import type { GeoPoint } from '@/engine/demand/geo';
 import type { CabinClass } from '@/engine/demand/types';
 
 export type RegulatoryAuthority = 'FAA' | 'EASA' | 'CAAC' | 'ANAC' | 'UK_CAA' | 'JCAB' | 'DEFAULT';
@@ -160,6 +161,30 @@ export interface FleetEconomicsSummary {
   readonly storedCount: number;
   readonly retiredCount: number;
   readonly byAirframe: readonly AirframeEconomicsRecord[];
+}
+
+export interface FleetTurnContext {
+  readonly modelsById: Readonly<Record<string, AircraftModelSeed>>;
+  readonly airportCoordsById: Readonly<Record<string, GeoPoint>>;
+  readonly currentYear: number;
+  readonly fuelPricePerKg?: number;
+}
+
+export type FleetTurnNotificationKind = 'delivered' | 'retired';
+
+export interface FleetTurnNotification {
+  readonly kind: FleetTurnNotificationKind;
+  readonly airframeId: string;
+  readonly modelId: string;
+  readonly message: string;
+}
+
+export interface FleetTurnResult {
+  readonly fleet: FleetState;
+  readonly economics: FleetEconomicsSummary;
+  readonly deliveredAirframeIds: readonly string[];
+  readonly retiredAirframeIds: readonly string[];
+  readonly notifications: readonly FleetTurnNotification[];
 }
 
 export const EMPTY_FLEET_STATE: FleetState = Object.freeze({

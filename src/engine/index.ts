@@ -76,16 +76,22 @@ export type {
 export {
   ABREAST_LAYOUT_PATTERN,
   AIRFRAME_ID_PAD_LENGTH,
+  BASE_CONDITION_DECAY_PER_TURN,
   CABIN_LABELS,
   DEFAULT_FUEL_PRICE_PER_KG,
+  FLIGHT_HOUR_CONDITION_DECAY,
+  KNOTS_TO_KMH,
   MIN_PITCH_BY_CABIN,
   MIN_SEAT_WIDTH_BY_CABIN,
   OUT_OF_PRODUCTION_VALUE_FACTOR,
   PITCH_SPAN_BY_CABIN,
+  RETIREMENT_CONDITION_THRESHOLD,
   SCRAP_FLOOR_RATIO,
   SEAT_TYPE_SCORE,
+  STORAGE_CONDITION_DECAY_FACTOR,
   STORAGE_MAINTENANCE_FACTOR,
   TEMPLATE_ID_MAX_LENGTH,
+  TURNAROUND_BLOCK_BUFFER_MIN,
   WIDTH_SPAN_BY_CABIN,
 } from '@/engine/fleet/config';
 export {
@@ -94,6 +100,7 @@ export {
   computeAirframeOperatingCost,
   summarizeFleetEconomics,
 } from '@/engine/fleet/economics';
+export { advanceFleetTurn, computeBlockMinutes } from '@/engine/fleet/lifecycle';
 export { placeAircraftOrder } from '@/engine/fleet/orders';
 export { createEmptyFleetState, EMPTY_FLEET_STATE } from '@/engine/fleet/types';
 export type {
@@ -108,6 +115,10 @@ export type {
   CabinTemplate,
   FleetEconomicsSummary,
   FleetState,
+  FleetTurnContext,
+  FleetTurnNotification,
+  FleetTurnNotificationKind,
+  FleetTurnResult,
   ManufacturerBacklogState,
   ManufacturerSeed,
   OwnershipType,
