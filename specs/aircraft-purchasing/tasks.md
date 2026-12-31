@@ -20,11 +20,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T3: Implement parametric cabin geometry calculator, default templates, and cabin quality scoring
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/engine/fleet/config.ts`, `src/engine/fleet/cabin.ts`, `src/engine/index.ts`, `tests/engine/fleet/cabin.test.ts`
 - **Covers:** R1, R3, AC1, AC3
 - **Done When:** `src/engine/fleet/config.ts` exports cabin/quality constants (`MIN_SEAT_WIDTH_BY_CABIN`, `MIN_PITCH_BY_CABIN`, span/score tables); `calculateCabinLayout(model, sections)` validates role, unique cabins, `lengthShare`, `abreastLayout` (`aisleCount + 1` blocks), width/pitch floors, `rows >= 1`, and `maxExitLimit` with calm formatted copy; `buildDefaultCabinTemplate` builds exact deterministic defaults (`[base, base + rem, base]` center-remainder widebody split, integer pitch scaling, `seatType: 'standard'`, hardware-only all-off `{ wifi: false, power: false, ife: false }` amenities) and returns `null` for freighters or degenerate unbuildable models; `computeCabinQuality` combines cabin geometry and installed hardware amenities (`wifi`, `power`, `ife`) monotonically into `[0.1, 1.0]`; unit tests pass at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `src/engine/fleet/config.ts` (100% Stmts/Branch/Funcs/Lines) and `src/engine/fleet/cabin.ts` (97.75% Lines / 97.36% Branch: `calculateCabinLayout`, `buildDefaultCabinTemplate`, `computeCabinQuality`), re-exported via `src/engine/index.ts`. Verifier added adversarial edge-case tests (`20/20` passing in `cabin.test.ts`), 0 blockers, 3 nits.
 
 ## T4: Implement airframe operating costs, market-value depreciation, and fleet economics summary
 

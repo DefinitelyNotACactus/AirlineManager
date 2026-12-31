@@ -62,6 +62,26 @@ export { resolveDemandTurn } from '@/engine/demand/resolve';
 export { allocateCapacityWithSpillover } from '@/engine/demand/spillover';
 export { validateDemandInput } from '@/engine/demand/validate';
 export { computeSeasonalFactor, formatTurnLabel, normalizeTurn } from '@/engine/world/calendar';
+export {
+  buildDefaultCabinTemplate,
+  calculateCabinLayout,
+  computeCabinQuality,
+} from '@/engine/fleet/cabin';
+export type {
+  CabinLayout,
+  CabinLayoutResult,
+  CabinQualityInput,
+  CalculatedCabinSection,
+} from '@/engine/fleet/cabin';
+export {
+  ABREAST_LAYOUT_PATTERN,
+  CABIN_LABELS,
+  MIN_PITCH_BY_CABIN,
+  MIN_SEAT_WIDTH_BY_CABIN,
+  PITCH_SPAN_BY_CABIN,
+  SEAT_TYPE_SCORE,
+  WIDTH_SPAN_BY_CABIN,
+} from '@/engine/fleet/config';
 export { createEmptyFleetState, EMPTY_FLEET_STATE } from '@/engine/fleet/types';
 export type {
   AircraftModelSeed,
