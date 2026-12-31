@@ -217,16 +217,27 @@ export type {
   OdCargoMarketSnapshot,
 } from '@/engine/cargo/types';
 export {
+  DEFAULT_ROUTE_GROUND_QUALITY,
   EMPTY_ONBOARD_SERVICE_PROFILE,
   MAX_AIRFRAME_UTILIZATION_MINUTES,
   ONBOARD_SERVICE_ITEMS,
   resolveRouteAssignmentId,
+  ROUTE_ID_PAD_LENGTH,
   ROUTE_RETURN_EDGE_SUFFIX,
   SERVICE_ITEM_CABIN_WEIGHT,
   SERVICE_ITEM_HAUL_WEIGHT,
   SERVICE_QUALITY_WEIGHT_BY_HAUL,
   UNIT_COST_BY_SERVICE_ITEM,
 } from '@/engine/routes/config';
+export {
+  createRoute,
+  deleteRoute,
+  formatRouteRemovalPreviewMessage,
+  pauseRoute,
+  rebaseAirframe,
+  resumeRoute,
+  updateRoute,
+} from '@/engine/routes/commands';
 export {
   canConnectRouteToAirframe,
   canRebaseAirframe,
@@ -245,10 +256,17 @@ export {
 export type {
   AirframeRebaseCheck,
   AirframeUtilization,
+  CreateRouteInput,
+  DeleteRouteResult,
   HaulBucket,
   PartialOnboardServiceByCabin,
+  PauseRouteResult,
+  RebaseAirframeOptions,
+  RebaseAirframeResult,
+  RouteCommandResult,
   RoutePausePreview,
   RouteRemovalPreview,
+  UpdateRoutePatch,
 } from '@/engine/routes/types';
 export {
   computeAirframeUtilization,

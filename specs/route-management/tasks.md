@@ -52,15 +52,15 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T7: Implement immutable route CRUD and airframe rebasing commands
 
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Scope:** `src/engine/routes/types.ts`, `src/engine/routes/config.ts`, `src/engine/routes/commands.ts`, `src/engine/index.ts`, `tests/engine/routes/commands.test.ts`
 - **Covers:** R1, R3, R4, R5, R7, AC1, AC3, AC4, AC5
 - **Done When:** `CreateRouteInput`, `UpdateRoutePatch`, `RouteCommandResult`, `PauseRouteResult`, `DeleteRouteResult`, `RebaseAirframeOptions`, `RebaseAirframeResult`, `createRoute`, `updateRoute`, `pauseRoute`, `resumeRoute`, `deleteRoute`, `rebaseAirframe`, and `formatRouteRemovalPreviewMessage` enforce exact ordered checks (validating `fares` shape and normalizing `serviceByCabin` right before `validateRouteAssignment` so required-cabin vs. non-required-cabin fare copy stays unified), wholesale replacement for patched `fares`/`serviceByCabin`, deterministic collision-safe `rt-000001` sequencing, post-command `utilization`, inclusive UTF-16-sorted `pausedRouteIds`/`removedRouteIds`, atomic bridge pruning/auto-pausing with freed minutes, and airport certification/runway checks + `null`-safe copy on rebase without mutating input state; unit tests cover full lifecycle and failure modes at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `ROUTE_ID_PAD_LENGTH` (`6`), `DEFAULT_ROUTE_GROUND_QUALITY` (`0.7`), 7 command types (`routes/types.ts`), and `routes/commands.ts` (`createRoute`, `updateRoute`, `pauseRoute`, `resumeRoute`, `deleteRoute`, `rebaseAirframe`, `formatRouteRemovalPreviewMessage`, 99.60%/98.46%/100%), re-exported via `src/engine/index.ts`. Verifier added adversarial tests (`30/30` passing, `tsc --noEmit` green), 0 blockers, 3 nits.
 
 ## T8: Implement closed-loop turn cashflow and `resolveSimulationTurn`
 
-- **Status:** `pending`
+- **Status:** `in_progress`
 - **Scope:** `src/engine/routes/types.ts`, `src/engine/routes/cashflow.ts`, `src/engine/turn.ts`, `src/engine/index.ts`, `tests/engine/routes/cashflow.test.ts`, `tests/engine/turn.test.ts`
 - **Covers:** R1, R8, AC1, AC6
 - **Done When:** `RouteFinancialRecord`, `AirlineFinancialSummary`, `TurnFinancialSnapshot`, `SimulationTurnOptions`, `SimulationTurnResult`, `resolveTurnCashflow`, and `resolveSimulationTurn` compute plain-JSON, UTF-16-sorted per-route, per-airline, and system financials (`total* = sum(byAirline.*)`), validate optional `fuelPricePerKg`, exclude inactive airports from `FleetTurnContext.airportCoordsById` (preventing closed-airport fuel leakage), account for retired airframes' final turns and stored airframes' maintenance, update `SimulationState.cashByAirline` immutably, step RNG/turn/modifiers, and preserve `advanceTurn` backwards compatibility; unit tests verify profitable, loss-making (negative cash), cargo-only, mixed, closed-airport, stored-maintenance, and final-turn retirement scenarios deterministically at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
