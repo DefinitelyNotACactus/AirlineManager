@@ -15,3 +15,11 @@ export const CARGO_MIN_DISTANCE_FACTOR = 0.15;
 export const CARGO_MAX_DISTANCE_FACTOR = 1.5;
 
 export const CARGO_MIN_WEIGHT_MINUTES = 30;
+
+export const CARGO_REFERENCE_RATE_BASE = 400;
+
+export const CARGO_REFERENCE_RATE_PER_KM = 0.45;
+
+export const CARGO_PRICE_ELASTICITY = 1.8;
+
+export const CARGO_MAX_DISCOUNT_BOOST = 1.35;

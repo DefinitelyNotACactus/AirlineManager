@@ -13,6 +13,7 @@ export interface CreateInitialStateOptions {
   readonly scenarioId?: string;
   readonly worldDelta?: CampaignWorldDelta;
   readonly fleet?: FleetState;
+  readonly cashByAirline?: Readonly<Record<string, number>>;
 }
 
 export interface SimulationState {
@@ -23,6 +24,7 @@ export interface SimulationState {
   readonly scenarioId: string;
   readonly worldDelta: CampaignWorldDelta;
   readonly fleet: FleetState;
+  readonly cashByAirline: Readonly<Record<string, number>>;
 }
 
 export function createInitialState(
@@ -38,5 +40,6 @@ export function createInitialState(
     scenarioId: options?.scenarioId ?? DEFAULT_SCENARIO_ID,
     worldDelta: options?.worldDelta ?? createEmptyWorldDelta(),
     fleet: options?.fleet ?? createEmptyFleetState(),
+    cashByAirline: options?.cashByAirline ?? {},
   };
 }

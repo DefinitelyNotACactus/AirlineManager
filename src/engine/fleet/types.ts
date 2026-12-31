@@ -74,15 +74,36 @@ export interface CabinTemplate {
 
 export type RouteServiceMode = 'passenger' | 'cargo' | 'both';
 
+export type RouteDirectionMode = 'round_trip' | 'one_way';
+
+export type RouteStatus = 'active' | 'paused';
+
+export type OnboardServiceItem =
+  | 'light_snack'
+  | 'hot_meal'
+  | 'non_alcoholic_beverages'
+  | 'alcoholic_beverages'
+  | 'headphones'
+  | 'blanket_and_pillow'
+  | 'amenity_kit';
+
+export type ServiceAvailability = 'free' | 'unavailable';
+
+export type OnboardServiceProfile = Readonly<Record<OnboardServiceItem, ServiceAvailability>>;
+
 export interface RouteAssignment {
   readonly assignmentId: string;
   readonly airframeId: string;
   readonly airlineId: string;
   readonly originAirportId: string;
   readonly destinationAirportId: string;
+  readonly directionMode: RouteDirectionMode;
+  readonly status: RouteStatus;
   readonly serviceMode: RouteServiceMode;
   readonly frequencyPerTurn: number;
   readonly fares: Readonly<Partial<Record<CabinClass, number>>>;
+  readonly cargoRatePerTon: number | null;
+  readonly serviceByCabin: Readonly<Partial<Record<CabinClass, OnboardServiceProfile>>>;
   readonly groundQuality: number;
 }
 
@@ -98,6 +119,7 @@ export interface AirframeInstance {
   readonly flightHours: number;
   readonly condition: number;
   readonly cabinTemplateId: string | null;
+  readonly homeBaseAirportId: string | null;
 }
 
 export interface ManufacturerBacklogState {
@@ -112,6 +134,7 @@ export interface PlaceAircraftOrderRequest {
   readonly startMonthIndex: number;
   readonly cabinTemplateId?: string | null;
   readonly availableCash?: number;
+  readonly homeBaseAirportId?: string | null;
 }
 
 export type PlaceAircraftOrderResult =
@@ -130,6 +153,7 @@ export type PlaceAircraftOrderResult =
 
 export interface FleetState {
   readonly nextAirframeSeq: number;
+  readonly nextRouteSeq: number;
   readonly airframes: readonly AirframeInstance[];
   readonly cabinTemplates: readonly CabinTemplate[];
   readonly manufacturerBacklog: Readonly<Record<string, ManufacturerBacklogState>>;
@@ -198,6 +222,7 @@ export type RouteValidationReasonCode =
   | 'RUNWAY_TOO_SHORT'
   | 'RANGE_EXCEEDED'
   | 'CABIN_OR_FARE_INVALID'
+  | 'CARGO_RATE_INVALID'
   | 'SCHEDULE_INVALID'
   | 'UTILIZATION_EXCEEDED';
 
@@ -217,6 +242,7 @@ export type RouteValidationResult =
 
 export const EMPTY_FLEET_STATE: FleetState = Object.freeze({
   nextAirframeSeq: 1,
+  nextRouteSeq: 1,
   airframes: Object.freeze([]),
   cabinTemplates: Object.freeze([]),
   manufacturerBacklog: Object.freeze({}),
@@ -226,6 +252,7 @@ export const EMPTY_FLEET_STATE: FleetState = Object.freeze({
 export function createEmptyFleetState(): FleetState {
   return {
     nextAirframeSeq: 1,
+    nextRouteSeq: 1,
     airframes: [],
     cabinTemplates: [],
     manufacturerBacklog: {},

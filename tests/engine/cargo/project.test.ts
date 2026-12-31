@@ -7,6 +7,7 @@ import {
   PAYLOAD_RANGE_KNEE_RATIO,
   PAYLOAD_RANGE_MAX_TAPER,
   projectFleetToCargoEdges,
+  resolveCargoTurn,
 } from '@/engine';
 import type {
   AircraftModelSeed,
@@ -15,7 +16,9 @@ import type {
   FleetState,
   ResolvedWorld,
   RouteAssignment,
+  RouteDirectionMode,
 } from '@/engine';
+import { resolveDiskWorld } from '@tests/helpers/loadDiskDataset';
 
 const A320NEO: AircraftModelSeed = {
   id: 'a320neo',
@@ -183,6 +186,7 @@ function makeAirframe(overrides: Partial<AirframeInstance> = {}): AirframeInstan
     flightHours: 3600,
     condition: 0.92,
     cabinTemplateId: null,
+    homeBaseAirportId: null,
     ...overrides,
   };
 }
@@ -194,9 +198,13 @@ function makeAssignment(overrides: Partial<RouteAssignment> = {}): RouteAssignme
     airlineId: 'air_1',
     originAirportId: 'JFK',
     destinationAirportId: 'LHR',
+    directionMode: 'round_trip',
+    status: 'active',
     serviceMode: 'cargo',
     frequencyPerTurn: 10,
     fares: {},
+    cargoRatePerTon: 1200,
+    serviceByCabin: {},
     groundQuality: 0.75,
     ...overrides,
   };
@@ -303,27 +311,130 @@ describe('projectFleetToCargoEdges', () => {
     const edges = projectFleetToCargoEdges(fleet, makeWorld());
     expect(edges.map((edge) => edge.id)).toEqual([
       'c-A-freighter',
+      'c-A-freighter:return',
       'c-belly',
+      'c-belly:return',
       'c-combi-both',
+      'c-combi-both:return',
       'c-combi-cargo',
+      'c-combi-cargo:return',
     ]);
 
     const freighterEdge = edges[0];
+    const freighterReturn = edges[1];
     expect(freighterEdge?.serviceMode).toBe('cargo');
+    expect(freighterEdge?.originAirportId).toBe('JFK');
+    expect(freighterEdge?.destinationAirportId).toBe('LHR');
     expect(freighterEdge?.cargoCapacityTons).toBeCloseTo(102 * 8, 10);
+    expect(freighterEdge?.cargoRatePerTon).toBe(1200);
     expect(freighterEdge?.flightMinutes).toBe(computeBlockMinutes(jfkLhrKm, B777F.cruiseSpeedKts));
     expect(freighterEdge?.reliability).toBeCloseTo(
       0.65 + 0.34 * 0.92 - 0.1 * (18 / B777F.expectedLifespanTurns),
       10,
     );
 
-    expect(edges[1]?.serviceMode).toBe('both');
-    expect(edges[1]?.cargoCapacityTons).toBeCloseTo(
+    expect(freighterReturn?.originAirportId).toBe('LHR');
+    expect(freighterReturn?.destinationAirportId).toBe('JFK');
+    expect(freighterReturn?.serviceMode).toBe(freighterEdge?.serviceMode);
+    expect(freighterReturn?.cargoCapacityTons).toBeCloseTo(102 * 8, 10);
+    expect(freighterReturn?.frequencyPerTurn).toBe(freighterEdge?.frequencyPerTurn);
+    expect(freighterReturn?.flightMinutes).toBe(freighterEdge?.flightMinutes);
+    expect(freighterReturn?.reliability).toBe(freighterEdge?.reliability);
+    expect(freighterReturn?.cargoRatePerTon).toBe(1200);
+    expect(freighterReturn).not.toBe(freighterEdge);
+
+    expect(edges[2]?.serviceMode).toBe('both');
+    expect(edges[2]?.cargoCapacityTons).toBeCloseTo(
       computeEffectiveCargoTons(A320NEO, 'both', jfkLhrKm) * 6,
       10,
     );
-    expect(edges[2]?.cargoCapacityTons).toBeCloseTo(18 * 4, 10);
-    expect(edges[3]?.cargoCapacityTons).toBeCloseTo(65 * 2, 10);
+    expect(edges[2]?.cargoRatePerTon).toBe(1200);
+    expect(edges[4]?.cargoCapacityTons).toBeCloseTo(18 * 4, 10);
+    expect(edges[6]?.cargoCapacityTons).toBeCloseTo(65 * 2, 10);
+  });
+
+  it('projects one_way routes, attaches cargoRatePerTon, skips invalid directions/rates/status, and sorts UTF-16', () => {
+    const fleet: FleetState = {
+      ...createEmptyFleetState(),
+      airframes: [makeAirframe({ airframeId: 'af-freighter', modelId: B777F.id })],
+      routeAssignments: [
+        makeAssignment({
+          assignmentId: 'a',
+          airframeId: 'af-freighter',
+          directionMode: 'round_trip',
+          cargoRatePerTon: 1100,
+        }),
+        makeAssignment({
+          assignmentId: 'a:1',
+          airframeId: 'af-freighter',
+          directionMode: 'one_way',
+          cargoRatePerTon: 950,
+        }),
+        makeAssignment({
+          assignmentId: 'a:z',
+          airframeId: 'af-freighter',
+          directionMode: 'one_way',
+          cargoRatePerTon: 1300,
+        }),
+        makeAssignment({
+          assignmentId: 'paused-cargo',
+          airframeId: 'af-freighter',
+          status: 'paused',
+          directionMode: 'round_trip',
+          cargoRatePerTon: 1200,
+        }),
+        makeAssignment({
+          assignmentId: 'bad-dir',
+          airframeId: 'af-freighter',
+          directionMode: 'circle' as unknown as RouteDirectionMode,
+          cargoRatePerTon: 1200,
+        }),
+        makeAssignment({
+          assignmentId: 'bad-suffix:return',
+          airframeId: 'af-freighter',
+          directionMode: 'one_way',
+          cargoRatePerTon: 1200,
+        }),
+        makeAssignment({
+          assignmentId: 'frac-freq',
+          airframeId: 'af-freighter',
+          directionMode: 'one_way',
+          frequencyPerTurn: 1.5,
+          cargoRatePerTon: 1200,
+        }),
+        makeAssignment({
+          assignmentId: 'null-rate',
+          airframeId: 'af-freighter',
+          directionMode: 'one_way',
+          cargoRatePerTon: null,
+        }),
+        makeAssignment({
+          assignmentId: 'zero-rate',
+          airframeId: 'af-freighter',
+          directionMode: 'one_way',
+          cargoRatePerTon: 0,
+        }),
+        makeAssignment({
+          assignmentId: 'frac-rate',
+          airframeId: 'af-freighter',
+          directionMode: 'one_way',
+          cargoRatePerTon: 999.5,
+        }),
+        makeAssignment({
+          assignmentId: 'unsafe-rate',
+          airframeId: 'af-freighter',
+          directionMode: 'one_way',
+          cargoRatePerTon: Number.MAX_SAFE_INTEGER + 1,
+        }),
+      ],
+    };
+
+    const edges = projectFleetToCargoEdges(fleet, makeWorld());
+    expect(edges.map((edge) => edge.id)).toEqual(['a', 'a:1', 'a:return', 'a:z']);
+    expect(edges[0]?.cargoRatePerTon).toBe(1100);
+    expect(edges[1]?.cargoRatePerTon).toBe(950);
+    expect(edges[2]?.cargoRatePerTon).toBe(1100);
+    expect(edges[3]?.cargoRatePerTon).toBe(1300);
   });
 
   it('skips invalid, duplicate, out-of-range, forbidden, inactive, and overflow assignments', () => {
@@ -338,6 +449,7 @@ describe('projectFleetToCargoEdges', () => {
         ...makeWorld().aircraftModelsById,
         bad_life: { ...B777F, id: 'bad_life', expectedLifespanTurns: Number.NaN },
         bad_speed: { ...B777F, id: 'bad_speed', cruiseSpeedKts: 1e-320 },
+        huge_cargo: { ...B777F, id: 'huge_cargo', totalCargoTons: 1e308 },
       },
     });
 
@@ -356,6 +468,7 @@ describe('projectFleetToCargoEdges', () => {
           ageTurns: 0,
         }),
         makeAirframe({ airframeId: 'af-bad-speed', modelId: 'bad_speed' }),
+        makeAirframe({ airframeId: 'af-huge', modelId: 'huge_cargo' }),
         makeAirframe({ airframeId: 'af-high-cond', modelId: B777F.id, condition: 2, ageTurns: 0 }),
       ],
       routeAssignments: [
@@ -397,8 +510,8 @@ describe('projectFleetToCargoEdges', () => {
         }),
         makeAssignment({
           assignmentId: 'overflow-cap',
-          airframeId: 'af-ok',
-          frequencyPerTurn: Number.MAX_VALUE,
+          airframeId: 'af-huge',
+          frequencyPerTurn: 10,
         }),
         makeAssignment({ assignmentId: 'overflow-speed', airframeId: 'af-bad-speed' }),
         makeAssignment({ assignmentId: 'nan-life', airframeId: 'af-nan-life' }),
@@ -407,9 +520,203 @@ describe('projectFleetToCargoEdges', () => {
     };
 
     const edges = projectFleetToCargoEdges(fleet, world);
-    expect(edges.map((edge) => edge.id)).toEqual(['dup', 'high-cond', 'nan-life']);
+    expect(edges.map((edge) => edge.id)).toEqual([
+      'dup',
+      'dup:return',
+      'high-cond',
+      'high-cond:return',
+      'nan-life',
+      'nan-life:return',
+    ]);
     expect(edges[0]?.frequencyPerTurn).toBe(5);
-    expect(edges[1]?.reliability).toBe(0.99);
-    expect(edges[2]?.reliability).toBe(0.5);
+    expect(edges[2]?.reliability).toBe(0.99);
+    expect(edges[4]?.reliability).toBe(0.5);
+  });
+
+  it('guards :return collisions, duplicate direction modes, paused-before-active, and invalid rates/frequencies', () => {
+    const fleet: FleetState = {
+      ...createEmptyFleetState(),
+      airframes: [
+        makeAirframe({ airframeId: 'af-freighter', modelId: B777F.id }),
+        makeAirframe({ airframeId: 'af-pax', modelId: A320NEO.id }),
+      ],
+      routeAssignments: [
+        makeAssignment({
+          assignmentId: ':return',
+          airframeId: 'af-freighter',
+          directionMode: 'one_way',
+        }),
+        makeAssignment({
+          assignmentId: 'c-1:return:return',
+          airframeId: 'af-freighter',
+          directionMode: 'round_trip',
+        }),
+        makeAssignment({
+          assignmentId: 'c-1',
+          airframeId: 'af-freighter',
+          originAirportId: 'JFK',
+          destinationAirportId: 'LHR',
+          directionMode: 'round_trip',
+          cargoRatePerTon: 1400,
+        }),
+        makeAssignment({
+          assignmentId: 'c-1:return',
+          airframeId: 'af-freighter',
+          originAirportId: 'JFK',
+          destinationAirportId: 'NRT',
+          directionMode: 'one_way',
+          cargoRatePerTon: 2500,
+        }),
+        makeAssignment({
+          assignmentId: 'c-dup-dir',
+          airframeId: 'af-freighter',
+          directionMode: 'one_way',
+          cargoRatePerTon: 900,
+        }),
+        makeAssignment({
+          assignmentId: 'c-dup-dir',
+          airframeId: 'af-freighter',
+          directionMode: 'round_trip',
+          cargoRatePerTon: 1800,
+        }),
+        makeAssignment({
+          assignmentId: 'c-dup-paused',
+          airframeId: 'af-freighter',
+          status: 'paused',
+          directionMode: 'round_trip',
+          cargoRatePerTon: 500,
+        }),
+        makeAssignment({
+          assignmentId: 'c-dup-paused',
+          airframeId: 'af-freighter',
+          status: 'active',
+          directionMode: 'one_way',
+          cargoRatePerTon: 1150,
+        }),
+        makeAssignment({
+          assignmentId: 'neg-rate',
+          airframeId: 'af-freighter',
+          cargoRatePerTon: -100,
+        }),
+        makeAssignment({
+          assignmentId: 'nan-rate',
+          airframeId: 'af-freighter',
+          cargoRatePerTon: Number.NaN,
+        }),
+        makeAssignment({
+          assignmentId: 'inf-rate',
+          airframeId: 'af-freighter',
+          cargoRatePerTon: Number.POSITIVE_INFINITY,
+        }),
+        makeAssignment({
+          assignmentId: 'neg-inf-rate',
+          airframeId: 'af-freighter',
+          cargoRatePerTon: Number.NEGATIVE_INFINITY,
+        }),
+        makeAssignment({
+          assignmentId: 'neg-freq',
+          airframeId: 'af-freighter',
+          frequencyPerTurn: -2,
+        }),
+        makeAssignment({
+          assignmentId: 'unsafe-freq',
+          airframeId: 'af-freighter',
+          frequencyPerTurn: Number.MAX_SAFE_INTEGER + 1,
+        }),
+        makeAssignment({
+          assignmentId: 'both-null-rate',
+          airframeId: 'af-pax',
+          serviceMode: 'both',
+          cargoRatePerTon: null,
+        }),
+      ],
+    };
+
+    const edges = projectFleetToCargoEdges(fleet, makeWorld());
+    expect(edges.map((edge) => edge.id)).toEqual([
+      'c-1',
+      'c-1:return',
+      'c-dup-dir',
+      'c-dup-paused',
+    ]);
+    expect(edges.find((e) => e.id === 'c-1:return')?.originAirportId).toBe('LHR');
+    expect(edges.find((e) => e.id === 'c-1:return')?.destinationAirportId).toBe('JFK');
+    expect(edges.find((e) => e.id === 'c-1:return')?.cargoRatePerTon).toBe(1400);
+    expect(edges.find((e) => e.id === 'c-dup-dir')?.cargoRatePerTon).toBe(900);
+    expect(edges.find((e) => e.id === 'c-dup-paused')?.cargoRatePerTon).toBe(1150);
+  });
+
+  it('integrates projected CargoEdge[] directly into resolveCargoTurn with real disk world data', () => {
+    const world = resolveDiskWorld(0);
+    const activeAirports = world.demandInput.airports.filter((airport) => airport.active);
+    const model = Object.values(world.aircraftModelsById).find(
+      (candidate) => candidate.role === 'freighter',
+    );
+    if (model === undefined) {
+      throw new Error('Expected freighter model in disk dataset');
+    }
+
+    let origin: AirportNode | undefined;
+    let destination: AirportNode | undefined;
+    for (let i = 0; i < activeAirports.length && origin === undefined; i += 1) {
+      const a = activeAirports[i];
+      if (a === undefined) {
+        continue;
+      }
+      for (let j = i + 1; j < activeAirports.length; j += 1) {
+        const b = activeAirports[j];
+        if (b !== undefined && computeDistanceKm(a, b) <= model.rangeKm * 0.75) {
+          origin = a;
+          destination = b;
+          break;
+        }
+      }
+    }
+    if (origin === undefined || destination === undefined) {
+      throw new Error('Expected in-range active airport pair');
+    }
+
+    const fleet: FleetState = {
+      ...createEmptyFleetState(),
+      airframes: [
+        makeAirframe({
+          airframeId: 'af-live-cargo',
+          modelId: model.id,
+          ownerId: world.playerAirlineId,
+          orderTurn: 0,
+          deliveryTurn: 0,
+          ageTurns: 0,
+          flightHours: 0,
+          condition: 1,
+        }),
+      ],
+      routeAssignments: [
+        makeAssignment({
+          assignmentId: 'c-live-1',
+          airframeId: 'af-live-cargo',
+          airlineId: world.playerAirlineId,
+          originAirportId: origin.id,
+          destinationAirportId: destination.id,
+          directionMode: 'round_trip',
+          serviceMode: 'cargo',
+          frequencyPerTurn: 6,
+          cargoRatePerTon: 1200,
+        }),
+      ],
+    };
+
+    const cargoEdges = projectFleetToCargoEdges(fleet, world);
+    expect(cargoEdges.map((edge) => edge.id)).toEqual(['c-live-1', 'c-live-1:return']);
+
+    const cargoResult = resolveCargoTurn(world, cargoEdges);
+    expect(cargoResult.ok).toBe(true);
+    if (cargoResult.ok) {
+      expect(cargoResult.snapshot.flightCargos.some((c) => c.cargoEdgeId === 'c-live-1')).toBe(
+        true,
+      );
+      expect(
+        cargoResult.snapshot.flightCargos.some((c) => c.cargoEdgeId === 'c-live-1:return'),
+      ).toBe(true);
+    }
   });
 });

@@ -70,7 +70,7 @@ export const TURNAROUND_BLOCK_BUFFER_MIN = 30;
 
 export const KNOTS_TO_KMH = 1.852;
 
-export const MAX_UTILIZATION_HOURS_PER_TURN = 480;
+export const MAX_UTILIZATION_HOURS_PER_TURN = 600;
 
 export const SERVICE_MODE_LABELS: Readonly<Record<RouteServiceMode, string>> = Object.freeze({
   passenger: 'passenger',

@@ -10,6 +10,7 @@ import {
 import type { FleetState, SimulationState } from '@/engine';
 import {
   CURRENT_SCHEMA_VERSION,
+  MAX_AIRLINES,
   MAX_BACKLOG_MODELS,
   MAX_CABIN_TEMPLATES,
   MAX_DELTA_ENTRIES_PER_MAP,
@@ -26,6 +27,7 @@ import {
   migrateEnvelope,
   saveGame,
   serializeSave,
+  simulationStateSchema,
 } from '@/persistence';
 import type { MigrationRegistry, StorageLike } from '@/persistence';
 
@@ -150,6 +152,7 @@ describe('deserializeSave adversarial payload checks', () => {
       scenarioId: DEFAULT_SCENARIO_ID,
       worldDelta: createEmptyWorldDelta(),
       fleet: createEmptyFleetState(),
+      cashByAirline: {},
     };
     const invalidPayloads: ReadonlyArray<unknown> = [
       { schemaVersion: 2, state: { ...baseState, turn: -1.5 } },
@@ -206,7 +209,7 @@ describe('deserializeSave adversarial payload checks', () => {
     }
 
     const protoJson =
-      '{"schemaVersion":2,"state":{"seed":0,"rngState":0,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[]}},"__proto__":{"polluted":true}}';
+      '{"schemaVersion":2,"state":{"seed":0,"rngState":0,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"nextRouteSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[]},"cashByAirline":{}},"__proto__":{"polluted":true}}';
     const protoResult = deserializeSave(protoJson);
     expect(protoResult.ok).toBe(false);
     if (!protoResult.ok) {
@@ -249,6 +252,7 @@ describe('deserializeSave adversarial payload checks', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet: createEmptyFleetState(),
+        cashByAirline: {},
       },
       {
         seed: MAX_UINT32,
@@ -258,6 +262,7 @@ describe('deserializeSave adversarial payload checks', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet: createEmptyFleetState(),
+        cashByAirline: { 'airline-a': -1_000_000 },
       },
       {
         seed: 0,
@@ -267,6 +272,7 @@ describe('deserializeSave adversarial payload checks', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet: createEmptyFleetState(),
+        cashByAirline: { 'airline-a': 0 },
       },
       {
         seed: MAX_UINT32,
@@ -276,6 +282,7 @@ describe('deserializeSave adversarial payload checks', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet: createEmptyFleetState(),
+        cashByAirline: {},
       },
     ];
 
@@ -298,6 +305,7 @@ describe('campaignWorldDeltaSchema adversarial rejection', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: delta,
         fleet: createEmptyFleetState(),
+        cashByAirline: {},
       },
     });
   }
@@ -346,8 +354,8 @@ describe('campaignWorldDeltaSchema adversarial rejection', () => {
     }
 
     const protoDeltaJsons = [
-      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{"__proto__":{"populationMul":2}},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[]}}}',
-      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{"__proto__":{"maxRunwayFt":9000}},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[]}}}',
+      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{"__proto__":{"populationMul":2}},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"nextRouteSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[]},"cashByAirline":{}}}',
+      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{"__proto__":{"maxRunwayFt":9000}},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"nextRouteSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[]},"cashByAirline":{}}}',
     ];
     for (const json of protoDeltaJsons) {
       const result = deserializeSave(json);
@@ -672,6 +680,7 @@ describe('migrateEnvelope adversarial edge cases', () => {
           scenarioId: DEFAULT_SCENARIO_ID,
           worldDelta: createEmptyWorldDelta(),
           fleet: createEmptyFleetState(),
+          cashByAirline: {},
         },
       },
     );
@@ -689,6 +698,7 @@ describe('migrateEnvelope adversarial edge cases', () => {
           scenarioId: DEFAULT_SCENARIO_ID,
           worldDelta: createEmptyWorldDelta(),
           fleet: createEmptyFleetState(),
+          cashByAirline: {},
         },
       });
     }
@@ -1346,6 +1356,7 @@ describe('fleetStateSchema adversarial rejection', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet,
+        cashByAirline: {},
       },
     });
   }
@@ -1363,6 +1374,7 @@ describe('fleetStateSchema adversarial rejection', () => {
       flightHours: 1200,
       condition: 0.9,
       cabinTemplateId: 'tpl-1',
+      homeBaseAirportId: 'lhr' as string | null,
     };
   }
 
@@ -1385,6 +1397,18 @@ describe('fleetStateSchema adversarial rejection', () => {
     };
   }
 
+  function makeValidServiceProfile() {
+    return {
+      light_snack: 'free' as const,
+      hot_meal: 'unavailable' as const,
+      non_alcoholic_beverages: 'free' as const,
+      alcoholic_beverages: 'unavailable' as const,
+      headphones: 'free' as const,
+      blanket_and_pillow: 'unavailable' as const,
+      amenity_kit: 'unavailable' as const,
+    };
+  }
+
   function makeValidAssignment(id = 'rt-1') {
     return {
       assignmentId: id,
@@ -1392,9 +1416,13 @@ describe('fleetStateSchema adversarial rejection', () => {
       airlineId: 'airline-a',
       originAirportId: 'lhr',
       destinationAirportId: 'jfk',
+      directionMode: 'round_trip' as const,
+      status: 'active' as const,
       serviceMode: 'passenger' as const,
       frequencyPerTurn: 7,
       fares: { economy: 500 },
+      cargoRatePerTon: null,
+      serviceByCabin: { economy: makeValidServiceProfile() },
       groundQuality: 0.85,
     };
   }
@@ -1431,6 +1459,22 @@ describe('fleetStateSchema adversarial rejection', () => {
         ...createEmptyFleetState(),
         airframes: [{ ...makeValidAirframe(), cabinTemplateId: '__proto__' }],
       },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), homeBaseAirportId: '__proto__' }],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), homeBaseAirportId: '' }],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), homeBaseAirportId: 'bad id' }],
+      },
+      { ...createEmptyFleetState(), nextRouteSeq: 0 },
+      { ...createEmptyFleetState(), nextRouteSeq: -1 },
+      { ...createEmptyFleetState(), nextRouteSeq: 1.5 },
+      { ...createEmptyFleetState(), nextRouteSeq: Number.MAX_SAFE_INTEGER + 1 },
     ];
 
     for (const fleet of invalidFleets) {
@@ -1615,9 +1659,12 @@ describe('fleetStateSchema adversarial rejection', () => {
     }
 
     const protoFleetJsons = [
-      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{"__proto__":{"queuedUnits":1}},"routeAssignments":[]}}}',
-      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[{"assignmentId":"rt-1","airframeId":"af-1","airlineId":"airline-a","originAirportId":"lhr","destinationAirportId":"jfk","serviceMode":"passenger","frequencyPerTurn":1,"fares":{"__proto__":{"polluted":true}},"groundQuality":0.5}]}}}',
-      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[],"__proto__":{"polluted":true}}}}',
+      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"nextRouteSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{"__proto__":{"queuedUnits":1}},"routeAssignments":[]},"cashByAirline":{}}}',
+      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"nextRouteSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[{"assignmentId":"rt-1","airframeId":"af-1","airlineId":"airline-a","originAirportId":"lhr","destinationAirportId":"jfk","directionMode":"round_trip","status":"active","serviceMode":"passenger","frequencyPerTurn":1,"fares":{"__proto__":{"polluted":true}},"cargoRatePerTon":null,"serviceByCabin":{},"groundQuality":0.5}]},"cashByAirline":{}}}',
+      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"nextRouteSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[{"assignmentId":"rt-1","airframeId":"af-1","airlineId":"airline-a","originAirportId":"lhr","destinationAirportId":"jfk","directionMode":"round_trip","status":"active","serviceMode":"passenger","frequencyPerTurn":1,"fares":{},"cargoRatePerTon":null,"serviceByCabin":{"__proto__":{"polluted":true}},"groundQuality":0.5}]},"cashByAirline":{}}}',
+      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"nextRouteSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[{"assignmentId":"rt-1","airframeId":"af-1","airlineId":"airline-a","originAirportId":"lhr","destinationAirportId":"jfk","directionMode":"round_trip","status":"active","serviceMode":"passenger","frequencyPerTurn":1,"fares":{},"cargoRatePerTon":null,"serviceByCabin":{"economy":{"light_snack":"free","hot_meal":"free","non_alcoholic_beverages":"free","alcoholic_beverages":"free","headphones":"free","blanket_and_pillow":"free","amenity_kit":"free","__proto__":{"polluted":true}}},"groundQuality":0.5}]},"cashByAirline":{}}}',
+      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"nextRouteSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[],"__proto__":{"polluted":true}},"cashByAirline":{}}}',
+      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"nextRouteSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[]},"cashByAirline":{"__proto__":100}}}',
     ];
     for (const json of protoFleetJsons) {
       const result = deserializeSave(json);
@@ -1897,6 +1944,7 @@ describe('fleetStateSchema adversarial rejection', () => {
 
     const validBoundaryFleet: FleetState = {
       nextAirframeSeq: Number.MAX_SAFE_INTEGER,
+      nextRouteSeq: Number.MAX_SAFE_INTEGER,
       airframes: [
         {
           ...makeValidAirframe(),
@@ -1906,6 +1954,7 @@ describe('fleetStateSchema adversarial rejection', () => {
           flightHours: 0,
           condition: 0,
           cabinTemplateId: null,
+          homeBaseAirportId: null,
         },
         {
           ...makeValidAirframe('af-000002'),
@@ -1931,11 +1980,585 @@ describe('fleetStateSchema adversarial rejection', () => {
         },
         {
           ...makeValidAssignment('rt-2'),
+          directionMode: 'one_way',
+          status: 'paused',
+          serviceMode: 'cargo',
+          cargoRatePerTon: Number.MAX_SAFE_INTEGER,
+          serviceByCabin: {},
           groundQuality: 1,
           fares: {},
         },
       ],
     };
     expect(fleetStateSchema.safeParse(validBoundaryFleet).success).toBe(true);
+  });
+
+  it('validates directionMode, status, integer frequencyPerTurn, cargoRatePerTon, serviceByCabin, and cashByAirline', () => {
+    const validProfile = makeValidServiceProfile();
+    const { amenity_kit: _omitted, ...missingItemProfile } = validProfile;
+    expect(_omitted).toBe('unavailable');
+
+    class CustomServiceMap {
+      public readonly economy = validProfile;
+    }
+    class CustomProfile {
+      public readonly light_snack = 'free';
+      public readonly hot_meal = 'free';
+      public readonly non_alcoholic_beverages = 'free';
+      public readonly alcoholic_beverages = 'free';
+      public readonly headphones = 'free';
+      public readonly blanket_and_pillow = 'free';
+      public readonly amenity_kit = 'free';
+    }
+
+    const nonEnumProtoOuter: Record<string, unknown> = { economy: validProfile };
+    Object.defineProperty(nonEnumProtoOuter, '__proto__', {
+      value: { first: validProfile },
+      enumerable: false,
+    });
+    const nonEnumProtoInner: Record<string, unknown> = { ...validProfile };
+    Object.defineProperty(nonEnumProtoInner, '__proto__', {
+      value: { polluted: true },
+      enumerable: false,
+    });
+
+    const invalidRouteFleets: ReadonlyArray<unknown> = [
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), directionMode: 'triangle' }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), status: 'suspended' }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), frequencyPerTurn: 1.5 }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), frequencyPerTurn: Number.MAX_SAFE_INTEGER + 1 },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceMode: 'passenger', cargoRatePerTon: 1000 },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceMode: 'cargo', fares: {}, cargoRatePerTon: null },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceMode: 'both', cargoRatePerTon: null },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceMode: 'cargo', fares: {}, cargoRatePerTon: 0 },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceMode: 'cargo', fares: {}, cargoRatePerTon: 1200.5 },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceMode: 'cargo', fares: {}, cargoRatePerTon: -100 },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          {
+            ...makeValidAssignment(),
+            serviceMode: 'cargo',
+            fares: {},
+            cargoRatePerTon: Number.MAX_SAFE_INTEGER + 1,
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), serviceByCabin: null }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), serviceByCabin: [] }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), serviceByCabin: new CustomServiceMap() }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), serviceByCabin: nonEnumProtoOuter }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceByCabin: { super_first: validProfile } },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), serviceByCabin: { economy: null } }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), serviceByCabin: { economy: [] } }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceByCabin: { economy: new CustomProfile() } },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceByCabin: { economy: nonEnumProtoInner } },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceByCabin: { economy: missingItemProfile } },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          {
+            ...makeValidAssignment(),
+            serviceByCabin: { economy: { ...validProfile, champagne: 'free' } },
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          {
+            ...makeValidAssignment(),
+            serviceByCabin: { economy: { ...validProfile, hot_meal: 'paid' } },
+          },
+        ],
+      },
+    ];
+
+    for (const fleet of invalidRouteFleets) {
+      expect(fleetStateSchema.safeParse(fleet).success).toBe(false);
+    }
+
+    const parsedAllCabins = fleetStateSchema.safeParse({
+      ...createEmptyFleetState(),
+      routeAssignments: [
+        {
+          ...makeValidAssignment(),
+          serviceByCabin: {
+            economy: validProfile,
+            premium_economy: validProfile,
+            business: validProfile,
+            first: validProfile,
+          },
+        },
+        {
+          ...makeValidAssignment('rt-undef'),
+          serviceByCabin: {
+            economy: validProfile,
+            business: undefined,
+          },
+        },
+      ],
+    });
+    expect(parsedAllCabins.success).toBe(true);
+    if (parsedAllCabins.success) {
+      const undefService = parsedAllCabins.data.routeAssignments[1]?.serviceByCabin;
+      expect(undefService).toEqual({ economy: validProfile });
+      expect(Object.prototype.hasOwnProperty.call(undefService, 'business')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(undefService, 'premium_economy')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(undefService, 'first')).toBe(false);
+    }
+
+    const nullProtoInner = Object.assign(
+      Object.create(null) as Record<string, unknown>,
+      validProfile,
+    );
+    const nullProtoOuter = Object.assign(Object.create(null) as Record<string, unknown>, {
+      economy: nullProtoInner,
+    });
+    expect(
+      fleetStateSchema.safeParse({
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), serviceByCabin: nullProtoOuter }],
+      }).success,
+    ).toBe(true);
+
+    const baseState = {
+      seed: 0,
+      rngState: 0,
+      turn: 0,
+      datasetVersion: DEFAULT_DATASET_VERSION,
+      scenarioId: DEFAULT_SCENARIO_ID,
+      worldDelta: createEmptyWorldDelta(),
+      fleet: createEmptyFleetState(),
+    };
+    const validCash = simulationStateSchema.safeParse({
+      ...baseState,
+      cashByAirline: {
+        'air-a': 10_000_000,
+        'air-b': -500_000.25,
+        'air-c': 0,
+      },
+    });
+    expect(validCash.success).toBe(true);
+
+    const exactMaxAirlines: Record<string, number> = {};
+    for (let index = 0; index < MAX_AIRLINES; index += 1) {
+      exactMaxAirlines[`al-${String(index)}`] = index - 10;
+    }
+    expect(
+      simulationStateSchema.safeParse({
+        ...baseState,
+        cashByAirline: exactMaxAirlines,
+      }).success,
+    ).toBe(true);
+
+    const oversizedAirlines: Record<string, number> = {
+      ...exactMaxAirlines,
+      'al-overflow': 0,
+    };
+    const invalidCashMaps: ReadonlyArray<unknown> = [
+      undefined,
+      null,
+      [],
+      oversizedAirlines,
+      { 'bad id': 100 },
+      { constructor: 100 },
+      { 'air-a': Number.NaN },
+      { 'air-a': Number.POSITIVE_INFINITY },
+      { 'air-a': Number.NEGATIVE_INFINITY },
+      { 'air-a': '100' },
+    ];
+    for (const cashByAirline of invalidCashMaps) {
+      expect(
+        simulationStateSchema.safeParse({
+          ...baseState,
+          cashByAirline,
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it('closes T1 edge-case gaps for MAX_AIRLINES, homeBaseAirportId, frequencyPerTurn, cargoRatePerTon, serviceByCabin, and cashByAirline', () => {
+    expect(MAX_AIRLINES).toBe(500);
+
+    const validProfile = makeValidServiceProfile();
+    const baseState = {
+      seed: 0,
+      rngState: 0,
+      turn: 0,
+      datasetVersion: DEFAULT_DATASET_VERSION,
+      scenarioId: DEFAULT_SCENARIO_ID,
+      worldDelta: createEmptyWorldDelta(),
+      fleet: createEmptyFleetState(),
+    };
+
+    const { serviceByCabin: _droppedService, ...withoutServiceByCabin } = makeValidAssignment();
+    expect(_droppedService).toBeDefined();
+
+    const outerNullProtoForbidden = Object.assign(Object.create(null) as Record<string, unknown>, {
+      economy: validProfile,
+    });
+    Object.defineProperty(outerNullProtoForbidden, '__proto__', {
+      value: validProfile,
+      enumerable: true,
+    });
+
+    const innerNullProtoForbidden = Object.assign(
+      Object.create(null) as Record<string, unknown>,
+      validProfile,
+    );
+    Object.defineProperty(innerNullProtoForbidden, '__proto__', {
+      value: 'free',
+      enumerable: true,
+    });
+
+    const invalidFleets: ReadonlyArray<unknown> = [
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), homeBaseAirportId: '   ' }],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), homeBaseAirportId: ' lhr' }],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), homeBaseAirportId: 'lhr ' }],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), homeBaseAirportId: 'constructor' }],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), homeBaseAirportId: 'prototype' }],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), homeBaseAirportId: 'a'.repeat(65) }],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), homeBaseAirportId: undefined }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), frequencyPerTurn: Number.NEGATIVE_INFINITY },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceMode: 'passenger', cargoRatePerTon: 0 },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceMode: 'passenger', cargoRatePerTon: undefined },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          {
+            ...makeValidAssignment(),
+            serviceMode: 'cargo',
+            fares: {},
+            cargoRatePerTon: Number.NaN,
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          {
+            ...makeValidAssignment(),
+            serviceMode: 'cargo',
+            fares: {},
+            cargoRatePerTon: Number.POSITIVE_INFINITY,
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          {
+            ...makeValidAssignment(),
+            serviceMode: 'cargo',
+            fares: {},
+            cargoRatePerTon: Number.NEGATIVE_INFINITY,
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceMode: 'cargo', fares: {}, cargoRatePerTon: undefined },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), serviceMode: 'both', cargoRatePerTon: 0 }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), serviceMode: 'both', cargoRatePerTon: -1 }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), serviceMode: 'both', cargoRatePerTon: 1.5 }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceMode: 'both', cargoRatePerTon: Number.NaN },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          {
+            ...makeValidAssignment(),
+            serviceMode: 'both',
+            cargoRatePerTon: Number.POSITIVE_INFINITY,
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          {
+            ...makeValidAssignment(),
+            serviceMode: 'both',
+            cargoRatePerTon: Number.NEGATIVE_INFINITY,
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          {
+            ...makeValidAssignment(),
+            serviceMode: 'both',
+            cargoRatePerTon: Number.MAX_SAFE_INTEGER + 1,
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceMode: 'both', cargoRatePerTon: undefined },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [withoutServiceByCabin],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceByCabin: { constructor: validProfile } },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), serviceByCabin: { prototype: validProfile } },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), serviceByCabin: outerNullProtoForbidden }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          {
+            ...makeValidAssignment(),
+            serviceByCabin: { economy: { ...validProfile, constructor: 'free' } },
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          {
+            ...makeValidAssignment(),
+            serviceByCabin: { economy: { ...validProfile, prototype: 'free' } },
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          {
+            ...makeValidAssignment(),
+            serviceByCabin: { economy: innerNullProtoForbidden },
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          {
+            ...makeValidAssignment(),
+            serviceByCabin: { economy: { ...validProfile, light_snack: undefined } },
+          },
+        ],
+      },
+    ];
+
+    for (const fleet of invalidFleets) {
+      expect(fleetStateSchema.safeParse(fleet).success).toBe(false);
+    }
+
+    const validBoundaryFleet: FleetState = {
+      ...createEmptyFleetState(),
+      airframes: [{ ...makeValidAirframe(), homeBaseAirportId: 'a'.repeat(64) }],
+      routeAssignments: [{ ...makeValidAssignment(), frequencyPerTurn: Number.MAX_SAFE_INTEGER }],
+    };
+    expect(fleetStateSchema.safeParse(validBoundaryFleet).success).toBe(true);
+
+    class CustomCashMap {
+      public readonly airlineA = 100;
+    }
+
+    const nonEnumProtoCash: Record<string, unknown> = { 'air-a': 100 };
+    Object.defineProperty(nonEnumProtoCash, '__proto__', {
+      value: 50,
+      enumerable: false,
+    });
+
+    const nullProtoCashForbidden = Object.assign(Object.create(null) as Record<string, unknown>, {
+      'air-a': 100,
+    });
+    Object.defineProperty(nullProtoCashForbidden, '__proto__', {
+      value: 50,
+      enumerable: true,
+    });
+
+    for (const badCash of [
+      { prototype: 100 },
+      nonEnumProtoCash,
+      nullProtoCashForbidden,
+      new Date(),
+      new Map([['air-a', 100]]),
+      new CustomCashMap(),
+    ]) {
+      expect(
+        simulationStateSchema.safeParse({
+          ...baseState,
+          cashByAirline: badCash,
+        }).success,
+      ).toBe(false);
+    }
+
+    const nullProtoCashValid = Object.assign(Object.create(null) as Record<string, unknown>, {
+      'air-a': 250,
+      'air-b': -125.5,
+    });
+    const parsedNullProtoCash = simulationStateSchema.safeParse({
+      ...baseState,
+      cashByAirline: nullProtoCashValid,
+    });
+    expect(parsedNullProtoCash.success).toBe(true);
+    if (parsedNullProtoCash.success) {
+      expect(parsedNullProtoCash.data.cashByAirline).toEqual({ 'air-a': 250, 'air-b': -125.5 });
+    }
+
+    const negZeroState: SimulationState = {
+      ...baseState,
+      cashByAirline: { 'air-a': -0 },
+    };
+    expect(simulationStateSchema.safeParse(negZeroState).success).toBe(true);
+    const roundTrippedNegZero = deserializeSave(serializeSave(negZeroState));
+    expect(roundTrippedNegZero.ok).toBe(true);
+    if (roundTrippedNegZero.ok) {
+      expect(Object.is(roundTrippedNegZero.state.cashByAirline['air-a'], 0)).toBe(true);
+    }
   });
 });

@@ -2,7 +2,7 @@ export { nextRandom, normalizeSeed } from '@/engine/rng';
 export type { RandomResult } from '@/engine/rng';
 export { createInitialState } from '@/engine/state';
 export type { CreateInitialStateOptions, SimulationState } from '@/engine/state';
-export { advanceTurn } from '@/engine/turn';
+export { advanceTurn, resolveSimulationTurn } from '@/engine/turn';
 export {
   CABIN_CLASSES,
   CABIN_RANK,
@@ -174,25 +174,34 @@ export type {
   FleetTurnResult,
   ManufacturerBacklogState,
   ManufacturerSeed,
+  OnboardServiceItem,
+  OnboardServiceProfile,
   OwnershipType,
   PlaceAircraftOrderRequest,
   PlaceAircraftOrderResult,
   RegulatoryAuthority,
   RouteAssignment,
+  RouteDirectionMode,
   RouteServiceMode,
+  RouteStatus,
   RouteValidationReasonCode,
   RouteValidationResult,
   SeatType,
+  ServiceAvailability,
   ValidateRouteAssignmentInput,
 } from '@/engine/fleet/types';
 export {
   CARGO_DEMAND_SCALE,
   CARGO_DISTANCE_DECAY_KM,
   CARGO_DISTANCE_REF_KM,
+  CARGO_MAX_DISCOUNT_BOOST,
   CARGO_MAX_DISTANCE_FACTOR,
   CARGO_MIN_DISTANCE_FACTOR,
   CARGO_MIN_DISTANCE_KM,
   CARGO_MIN_WEIGHT_MINUTES,
+  CARGO_PRICE_ELASTICITY,
+  CARGO_REFERENCE_RATE_BASE,
+  CARGO_REFERENCE_RATE_PER_KM,
   PAYLOAD_RANGE_KNEE_RATIO,
   PAYLOAD_RANGE_MAX_TAPER,
 } from '@/engine/cargo/config';
@@ -207,3 +216,66 @@ export type {
   FlightCargoSnapshot,
   OdCargoMarketSnapshot,
 } from '@/engine/cargo/types';
+export { resolveTurnCashflow } from '@/engine/routes/cashflow';
+export {
+  DEFAULT_ROUTE_GROUND_QUALITY,
+  EMPTY_ONBOARD_SERVICE_PROFILE,
+  MAX_AIRFRAME_UTILIZATION_MINUTES,
+  ONBOARD_SERVICE_ITEMS,
+  resolveRouteAssignmentId,
+  ROUTE_ID_PAD_LENGTH,
+  ROUTE_RETURN_EDGE_SUFFIX,
+  SERVICE_ITEM_CABIN_WEIGHT,
+  SERVICE_ITEM_HAUL_WEIGHT,
+  SERVICE_QUALITY_WEIGHT_BY_HAUL,
+  UNIT_COST_BY_SERVICE_ITEM,
+} from '@/engine/routes/config';
+export {
+  createRoute,
+  deleteRoute,
+  formatRouteRemovalPreviewMessage,
+  pauseRoute,
+  rebaseAirframe,
+  resumeRoute,
+  updateRoute,
+} from '@/engine/routes/commands';
+export {
+  canConnectRouteToAirframe,
+  canRebaseAirframe,
+  findOrphanedRoutes,
+  getReachableAirports,
+  previewRoutePause,
+  previewRouteRemoval,
+} from '@/engine/routes/graph';
+export {
+  blendCabinQuality,
+  classifyHaulBucket,
+  computeOnboardServiceScore,
+  computePerPassengerServiceCost,
+  normalizeOnboardServiceProfile,
+} from '@/engine/routes/service';
+export type {
+  AirlineFinancialSummary,
+  AirframeRebaseCheck,
+  AirframeUtilization,
+  CreateRouteInput,
+  DeleteRouteResult,
+  HaulBucket,
+  PartialOnboardServiceByCabin,
+  PauseRouteResult,
+  RebaseAirframeOptions,
+  RebaseAirframeResult,
+  RouteCommandResult,
+  RouteFinancialRecord,
+  RoutePausePreview,
+  RouteRemovalPreview,
+  SimulationTurnOptions,
+  SimulationTurnResult,
+  TurnFinancialSnapshot,
+  UpdateRoutePatch,
+} from '@/engine/routes/types';
+export {
+  computeAirframeUtilization,
+  computeRouteBlockMinutes,
+  getDirectionLegMultiplier,
+} from '@/engine/routes/utilization';

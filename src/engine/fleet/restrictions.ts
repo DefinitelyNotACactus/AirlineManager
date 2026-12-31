@@ -1,14 +1,9 @@
+import { CABIN_CLASSES } from '@/engine/demand/config';
 import { computeDistanceKm } from '@/engine/demand/geo';
 import type { AirportNode, CabinClass } from '@/engine/demand/types';
 import { calculateCabinLayout } from '@/engine/fleet/cabin';
 import type { CabinLayout } from '@/engine/fleet/cabin';
-import {
-  CABIN_LABELS,
-  EASA_COUNTRY_CODES,
-  MAX_UTILIZATION_HOURS_PER_TURN,
-  SERVICE_MODE_LABELS,
-} from '@/engine/fleet/config';
-import { computeBlockMinutes } from '@/engine/fleet/lifecycle';
+import { CABIN_LABELS, EASA_COUNTRY_CODES, SERVICE_MODE_LABELS } from '@/engine/fleet/config';
 import type {
   AircraftRole,
   AirframeInstance,
@@ -20,10 +15,13 @@ import type {
   RouteValidationResult,
   ValidateRouteAssignmentInput,
 } from '@/engine/fleet/types';
+import { MAX_AIRFRAME_UTILIZATION_MINUTES } from '@/engine/routes/config';
+import { computeAirframeUtilization, computeRouteBlockMinutes } from '@/engine/routes/utilization';
 import { FORBIDDEN_RECORD_KEYS } from '@/engine/world/types';
 import type { AirportDisplayMeta, ResolvedWorld } from '@/engine/world/types';
 
 const EASA_COUNTRY_CODE_SET: ReadonlySet<string> = new Set(EASA_COUNTRY_CODES);
+const CABIN_CLASS_SET: ReadonlySet<string> = new Set<string>(CABIN_CLASSES);
 
 function readOwnRecordValue<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
   if (FORBIDDEN_RECORD_KEYS.includes(key)) {
@@ -40,7 +38,35 @@ function fail(reasonCode: RouteValidationReasonCode, message: string): RouteVali
 }
 
 function isPositiveSafeInteger(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function isValidFaresRecordShape(fares: unknown): boolean {
+  if (!isPlainRecord(fares)) {
+    return false;
+  }
+  for (const key of Object.getOwnPropertyNames(fares)) {
+    if (FORBIDDEN_RECORD_KEYS.includes(key) || !CABIN_CLASS_SET.has(key)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isValidDirectionMode(value: unknown): boolean {
+  return value === 'round_trip' || value === 'one_way';
+}
+
+function isValidRouteStatus(value: unknown): boolean {
+  return value === 'active' || value === 'paused';
 }
 
 function readCabinFare(
@@ -129,33 +155,6 @@ function checkAirportMetaPair(
   }
 
   return null;
-}
-
-function computeExistingAirframeHours(
-  fleet: Readonly<FleetState>,
-  airframeId: string,
-  excludedAssignmentId: string,
-  airportsById: ReadonlyMap<string, AirportNode>,
-  cruiseSpeedKts: number,
-): number {
-  let hours = 0;
-  for (const existing of fleet.routeAssignments) {
-    if (existing.airframeId !== airframeId || existing.assignmentId === excludedAssignmentId) {
-      continue;
-    }
-    if (!Number.isFinite(existing.frequencyPerTurn) || existing.frequencyPerTurn <= 0) {
-      continue;
-    }
-    const existingOrigin = airportsById.get(existing.originAirportId);
-    const existingDestination = airportsById.get(existing.destinationAirportId);
-    if (existingOrigin === undefined || existingDestination === undefined) {
-      continue;
-    }
-    const existingDistanceKm = computeDistanceKm(existingOrigin, existingDestination);
-    hours +=
-      (computeBlockMinutes(existingDistanceKm, cruiseSpeedKts) / 60) * existing.frequencyPerTurn;
-  }
-  return hours;
 }
 
 function lookupValidatedAirportPair(
@@ -296,6 +295,13 @@ export function validateRouteAssignment(
     );
   }
 
+  if (!isValidFaresRecordShape(assignment.fares)) {
+    return fail(
+      'CABIN_OR_FARE_INVALID',
+      'Ticket fares must be positive whole numbers for valid cabin classes.',
+    );
+  }
+
   let validatedLayout: CabinLayout | null = null;
   if (assignment.serviceMode !== 'cargo') {
     const template = findCabinTemplate(fleet, airframe);
@@ -314,15 +320,54 @@ export function validateRouteAssignment(
       if (!isPositiveSafeInteger(fare)) {
         return fail(
           'CABIN_OR_FARE_INVALID',
-          `A positive whole-number fare is required for ${CABIN_LABELS[section.cabin]}.`,
+          `Set a valid ticket fare for ${CABIN_LABELS[section.cabin]} before opening this route.`,
         );
       }
     }
     validatedLayout = layoutResult.layout;
   }
 
-  if (!Number.isFinite(assignment.frequencyPerTurn) || assignment.frequencyPerTurn <= 0) {
-    return fail('SCHEDULE_INVALID', 'Route frequency per turn must be a positive number.');
+  const activeCabins = new Set<CabinClass>(
+    validatedLayout === null ? [] : validatedLayout.sections.map((section) => section.cabin),
+  );
+  for (const cabin of CABIN_CLASSES) {
+    if (activeCabins.has(cabin)) {
+      continue;
+    }
+    if (!Object.prototype.hasOwnProperty.call(assignment.fares, cabin)) {
+      continue;
+    }
+    const fare = assignment.fares[cabin];
+    if (!isPositiveSafeInteger(fare)) {
+      return fail(
+        'CABIN_OR_FARE_INVALID',
+        'Ticket fares must be positive whole numbers for valid cabin classes.',
+      );
+    }
+  }
+
+  if (assignment.serviceMode === 'passenger') {
+    if (assignment.cargoRatePerTon !== null) {
+      return fail(
+        'CARGO_RATE_INVALID',
+        'Cargo rate per ton cannot be set on a passenger-only route.',
+      );
+    }
+  } else if (!isPositiveSafeInteger(assignment.cargoRatePerTon)) {
+    return fail(
+      'CARGO_RATE_INVALID',
+      'Set a valid cargo rate per ton before opening a cargo route.',
+    );
+  }
+
+  if (!isPositiveSafeInteger(assignment.frequencyPerTurn)) {
+    return fail('SCHEDULE_INVALID', 'Route frequency per turn must be a positive whole number.');
+  }
+  if (!isValidDirectionMode(assignment.directionMode)) {
+    return fail('SCHEDULE_INVALID', 'Route direction mode must be round-trip or one-way.');
+  }
+  if (!isValidRouteStatus(assignment.status)) {
+    return fail('SCHEDULE_INVALID', 'Route status must be active or paused.');
   }
   if (
     !Number.isFinite(assignment.groundQuality) ||
@@ -343,23 +388,31 @@ export function validateRouteAssignment(
     }
   }
 
-  const existingHours = computeExistingAirframeHours(
-    fleet,
-    assignment.airframeId,
-    assignment.assignmentId,
-    airportsById,
-    model.cruiseSpeedKts,
-  );
-  const candidateHours =
-    (computeBlockMinutes(distanceKm, model.cruiseSpeedKts) / 60) * assignment.frequencyPerTurn;
-  const totalHours = existingHours + candidateHours;
-  if (!Number.isFinite(totalHours) || totalHours > MAX_UTILIZATION_HOURS_PER_TURN) {
-    return fail(
-      'UTILIZATION_EXCEEDED',
-      Number.isFinite(totalHours)
-        ? `Assigned flight hours (${totalHours.toFixed(1)} h) exceed the ${String(MAX_UTILIZATION_HOURS_PER_TURN)} h monthly utilization limit for ${airframe.airframeId}.`
-        : `Monthly flight hours for this airframe exceed the ${String(MAX_UTILIZATION_HOURS_PER_TURN)} h utilization limit.`,
+  if (assignment.status === 'active') {
+    const utilization = computeAirframeUtilization(
+      fleet,
+      assignment.airframeId,
+      resolvedWorld,
+      assignment.assignmentId,
     );
+    const neededMinutes = computeRouteBlockMinutes(
+      distanceKm,
+      model.cruiseSpeedKts,
+      assignment.directionMode,
+      assignment.frequencyPerTurn,
+    );
+    if (
+      !Number.isFinite(neededMinutes) ||
+      !Number.isFinite(utilization.usedMinutes + neededMinutes) ||
+      utilization.usedMinutes + neededMinutes > MAX_AIRFRAME_UTILIZATION_MINUTES
+    ) {
+      return fail(
+        'UTILIZATION_EXCEEDED',
+        Number.isFinite(neededMinutes)
+          ? `Insufficient aircraft hours: ${String(neededMinutes)} min required, ${String(utilization.remainingMinutes)} min remaining this turn.`
+          : `Insufficient aircraft hours: requested schedule exceeds the ${String(MAX_AIRFRAME_UTILIZATION_MINUTES)} min monthly limit.`,
+      );
+    }
   }
 
   return { ok: true };

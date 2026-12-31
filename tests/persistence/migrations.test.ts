@@ -20,6 +20,7 @@ describe('migrateEnvelope', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet: createEmptyFleetState(),
+        cashByAirline: {},
       },
     };
 

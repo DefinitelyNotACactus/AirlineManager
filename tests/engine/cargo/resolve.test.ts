@@ -3,9 +3,13 @@ import {
   CARGO_DEMAND_SCALE,
   CARGO_DISTANCE_DECAY_KM,
   CARGO_DISTANCE_REF_KM,
+  CARGO_MAX_DISCOUNT_BOOST,
   CARGO_MAX_DISTANCE_FACTOR,
   CARGO_MIN_DISTANCE_FACTOR,
   CARGO_MIN_DISTANCE_KM,
+  CARGO_PRICE_ELASTICITY,
+  CARGO_REFERENCE_RATE_BASE,
+  CARGO_REFERENCE_RATE_PER_KM,
   computeDistanceKm,
   resolveCargoTurn,
 } from '@/engine';
@@ -682,5 +686,572 @@ describe('resolveCargoTurn behavior', () => {
     expect(underflowRes.snapshot.flightCargos[0]?.demandTons).toBe(0);
     expect(underflowRes.snapshot.flightCargos[0]?.carriedTons).toBe(0);
     expect(underflowRes.snapshot.diagnostics.totalCarriedTons).toBe(0);
+  });
+});
+
+describe('resolveCargoTurn price elasticity', () => {
+  const pairWorld = () =>
+    makeWorld({
+      regions: [REG_NYC, REG_LON],
+      airports: [JFK, LHR],
+      bridges: [
+        { regionId: 'reg_nyc', airportId: 'JFK', travelMinutes: 30, transitCost: 10 },
+        { regionId: 'reg_lon', airportId: 'LHR', travelMinutes: 30, transitCost: 10 },
+      ],
+    });
+
+  it('exports expected cargo pricing constants', () => {
+    expect(CARGO_REFERENCE_RATE_BASE).toBe(400);
+    expect(CARGO_REFERENCE_RATE_PER_KM).toBe(0.45);
+    expect(CARGO_PRICE_ELASTICITY).toBe(1.8);
+    expect(CARGO_MAX_DISCOUNT_BOOST).toBe(1.35);
+  });
+
+  it('rejects invalid cargoRatePerTon values with calm copy', () => {
+    const world = pairWorld();
+    const invalidRates = [0, -50, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+    for (const cargoRatePerTon of invalidRates) {
+      const result = resolveCargoTurn(world, [makeEdge({ cargoRatePerTon })]);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.message).toBe('Cargo leg rate per ton must be a positive finite number.');
+      }
+    }
+  });
+
+  it('matches omitted-rate demand exactly when priced at the distance-referenced rate', () => {
+    const world = pairWorld();
+    const distanceKm = computeDistanceKm(REG_NYC, REG_LON);
+    const referenceRate = CARGO_REFERENCE_RATE_BASE + CARGO_REFERENCE_RATE_PER_KM * distanceKm;
+
+    const unpriced = resolveCargoTurn(world, [
+      makeEdge({ id: 'a', cargoCapacityTons: 10_000 }),
+      makeEdge({ id: 'b', cargoCapacityTons: 5_000, reliability: 0.7 }),
+    ]);
+    const atRef = resolveCargoTurn(world, [
+      makeEdge({ id: 'a', cargoCapacityTons: 10_000, cargoRatePerTon: referenceRate }),
+      makeEdge({
+        id: 'b',
+        cargoCapacityTons: 5_000,
+        reliability: 0.7,
+        cargoRatePerTon: referenceRate,
+      }),
+    ]);
+
+    expect(unpriced.ok).toBe(true);
+    expect(atRef.ok).toBe(true);
+    expect(atRef).toEqual(unpriced);
+  });
+
+  it('monotonically reduces carried tons and revenue when a monopoly overprices', () => {
+    const world = pairWorld();
+    const distanceKm = computeDistanceKm(REG_NYC, REG_LON);
+    const referenceRate = CARGO_REFERENCE_RATE_BASE + CARGO_REFERENCE_RATE_PER_KM * distanceKm;
+    const multipliers = [1, 1.5, 2.5, 5, 20, 100];
+
+    const carried: number[] = [];
+    const revenues: number[] = [];
+    for (const mul of multipliers) {
+      const rate = referenceRate * mul;
+      const result = resolveCargoTurn(world, [
+        makeEdge({ id: 'mono', cargoCapacityTons: 100_000, cargoRatePerTon: rate }),
+      ]);
+      expect(result.ok).toBe(true);
+      if (!result.ok) {
+        return;
+      }
+      const tons = result.snapshot.flightCargos[0]?.carriedTons ?? 0;
+      carried.push(tons);
+      revenues.push(tons * rate);
+    }
+
+    for (let index = 1; index < multipliers.length; index += 1) {
+      expect(carried[index] ?? 0).toBeLessThan(carried[index - 1] ?? 0);
+      expect(revenues[index] ?? 0).toBeLessThan(revenues[index - 1] ?? 0);
+    }
+    expect(revenues[revenues.length - 1] ?? 1).toBeLessThan((revenues[0] ?? 0) * 0.05);
+  });
+
+  it('blocks multi-edge cheap-decoy exploits via Cauchy-Schwarz share weighting', () => {
+    const world = pairWorld();
+    const distanceKm = computeDistanceKm(REG_NYC, REG_LON);
+    const referenceRate = CARGO_REFERENCE_RATE_BASE + CARGO_REFERENCE_RATE_PER_KM * distanceKm;
+    const { potentialTons: basePotentialTons } = expectedPotential(REG_NYC, REG_LON, 1);
+
+    const decoyRate = 1;
+    const gougerRate = 500_000;
+    const result = resolveCargoTurn(world, [
+      makeEdge({
+        id: 'decoy',
+        cargoCapacityTons: 1,
+        flightMinutes: 420,
+        reliability: 0.9,
+        cargoRatePerTon: decoyRate,
+      }),
+      makeEdge({
+        id: 'gouger',
+        cargoCapacityTons: 10_000,
+        flightMinutes: 420,
+        reliability: 0.9,
+        cargoRatePerTon: gougerRate,
+      }),
+    ]);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    const decoySnap = result.snapshot.flightCargos.find((edge) => edge.cargoEdgeId === 'decoy');
+    const gougerSnap = result.snapshot.flightCargos.find((edge) => edge.cargoEdgeId === 'gouger');
+    expect(decoySnap).toBeDefined();
+    expect(gougerSnap).toBeDefined();
+
+    const fDecoy = Math.min(
+      CARGO_MAX_DISCOUNT_BOOST,
+      Math.pow(decoyRate / referenceRate, -CARGO_PRICE_ELASTICITY),
+    );
+    const fGouger = Math.min(
+      CARGO_MAX_DISCOUNT_BOOST,
+      Math.pow(gougerRate / referenceRate, -CARGO_PRICE_ELASTICITY),
+    );
+
+    expect(decoySnap?.demandTons ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(
+      basePotentialTons * fDecoy + 1e-9,
+    );
+    expect(gougerSnap?.demandTons ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(
+      basePotentialTons * fGouger + 1e-9,
+    );
+    expect((gougerSnap?.carriedTons ?? 0) * gougerRate).toBeLessThan(
+      basePotentialTons * referenceRate * 0.05,
+    );
+  });
+
+  it('rewards competitive undercutting and treats omitted rates as f = 1.0 in mixed markets', () => {
+    const world = pairWorld();
+    const distanceKm = computeDistanceKm(REG_NYC, REG_LON);
+    const referenceRate = CARGO_REFERENCE_RATE_BASE + CARGO_REFERENCE_RATE_PER_KM * distanceKm;
+
+    const result = resolveCargoTurn(world, [
+      makeEdge({
+        id: 'cheap',
+        cargoCapacityTons: 10_000,
+        flightMinutes: 420,
+        reliability: 0.9,
+        cargoRatePerTon: referenceRate * 0.8,
+      }),
+      makeEdge({
+        id: 'unpriced',
+        cargoCapacityTons: 10_000,
+        flightMinutes: 420,
+        reliability: 0.9,
+      }),
+    ]);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    const cheapSnap = result.snapshot.flightCargos.find((edge) => edge.cargoEdgeId === 'cheap');
+    const unpricedSnap = result.snapshot.flightCargos.find(
+      (edge) => edge.cargoEdgeId === 'unpriced',
+    );
+    const { potentialTons: basePotentialTons } = expectedPotential(REG_NYC, REG_LON, 1);
+
+    expect(cheapSnap?.demandTons ?? 0).toBeGreaterThan(unpricedSnap?.demandTons ?? 0);
+    expect(result.snapshot.odCargoMarkets[0]?.potentialTons ?? 0).toBeGreaterThan(
+      basePotentialTons,
+    );
+    const fCheap = Math.min(CARGO_MAX_DISCOUNT_BOOST, Math.pow(0.8, -CARGO_PRICE_ELASTICITY));
+    expect(result.snapshot.odCargoMarkets[0]?.potentialTons).toBeCloseTo(
+      basePotentialTons * ((fCheap + 1) / 2),
+      9,
+    );
+  });
+
+  it('clamps ultra-low positive rates to CARGO_MAX_DISCOUNT_BOOST and underflows ultra-high rates to zero', () => {
+    const world = pairWorld();
+    const { potentialTons: basePotentialTons } = expectedPotential(REG_NYC, REG_LON, 1);
+
+    const ultraLow = resolveCargoTurn(world, [
+      makeEdge({ id: 'ultra-low', cargoCapacityTons: 100_000, cargoRatePerTon: 1e-300 }),
+    ]);
+    expect(ultraLow.ok).toBe(true);
+    if (!ultraLow.ok) {
+      return;
+    }
+    expect(ultraLow.snapshot.odCargoMarkets[0]?.potentialTons).toBeCloseTo(
+      basePotentialTons * CARGO_MAX_DISCOUNT_BOOST,
+      9,
+    );
+    expect(ultraLow.snapshot.flightCargos[0]?.carriedTons).toBeCloseTo(
+      basePotentialTons * CARGO_MAX_DISCOUNT_BOOST,
+      9,
+    );
+
+    const ultraHigh = resolveCargoTurn(world, [
+      makeEdge({ id: 'ultra-high', cargoCapacityTons: 100_000, cargoRatePerTon: 1e300 }),
+    ]);
+    expect(ultraHigh.ok).toBe(true);
+    if (!ultraHigh.ok) {
+      return;
+    }
+    expect(ultraHigh.snapshot.odCargoMarkets[0]?.potentialTons).toBe(0);
+    expect(ultraHigh.snapshot.flightCargos[0]?.demandTons).toBe(0);
+    expect(ultraHigh.snapshot.flightCargos[0]?.carriedTons).toBe(0);
+    expect(ultraHigh.snapshot.diagnostics.totalCarriedTons).toBe(0);
+  });
+
+  it('handles zero-weight priced edges cleanly without NaN', () => {
+    const world = pairWorld();
+    const result = resolveCargoTurn(world, [
+      makeEdge({
+        id: 'tiny-priced',
+        cargoCapacityTons: Number.MIN_VALUE,
+        flightMinutes: Number.MAX_VALUE,
+        cargoRatePerTon: 500,
+      }),
+    ]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.snapshot.odCargoMarkets[0]?.potentialTons).toBe(0);
+    expect(result.snapshot.flightCargos[0]?.carriedTons).toBe(0);
+    expect(result.snapshot.diagnostics.totalCarriedTons).toBe(0);
+  });
+
+  it('conserves OD mass within 1e-9 and remains permutation invariant with priced edges', () => {
+    const world = makeWorld({
+      affinities: [
+        { regionAId: 'reg_nyc', regionBId: 'reg_lon', affinityMultiplier: 1.4 },
+        { regionAId: 'reg_nj', regionBId: 'reg_lon', affinityMultiplier: 0.9 },
+      ],
+    });
+    const distanceJfkLhr = computeDistanceKm(REG_NYC, REG_LON);
+    const refJfkLhr = CARGO_REFERENCE_RATE_BASE + CARGO_REFERENCE_RATE_PER_KM * distanceJfkLhr;
+
+    const edges: readonly CargoEdge[] = [
+      makeEdge({
+        id: 'p-1',
+        cargoCapacityTons: 12,
+        flightMinutes: 400,
+        reliability: 0.92,
+        cargoRatePerTon: refJfkLhr * 0.75,
+      }),
+      makeEdge({
+        id: 'p-2',
+        serviceMode: 'both',
+        cargoCapacityTons: 500,
+        flightMinutes: 450,
+        reliability: 0.85,
+        cargoRatePerTon: refJfkLhr * 1.4,
+      }),
+      makeEdge({
+        id: 'p-3',
+        cargoCapacityTons: 200,
+        flightMinutes: 420,
+        reliability: 0.88,
+      }),
+      makeEdge({
+        id: 'p-4',
+        originAirportId: 'JFK',
+        destinationAirportId: 'NRT',
+        cargoCapacityTons: 30,
+        flightMinutes: 840,
+        reliability: 0.8,
+        cargoRatePerTon: 4_500,
+      }),
+    ];
+
+    const forward = resolveCargoTurn(world, edges);
+    const reversed = resolveCargoTurn(world, [...edges].reverse());
+
+    expect(forward.ok).toBe(true);
+    expect(reversed.ok).toBe(true);
+    expect(reversed).toEqual(forward);
+    if (!forward.ok) {
+      return;
+    }
+
+    for (const market of forward.snapshot.odCargoMarkets) {
+      expect(market.carriedTons + market.spilledTons).toBeCloseTo(market.potentialTons, 9);
+    }
+    const sumOdCarried = forward.snapshot.odCargoMarkets.reduce((sum, m) => sum + m.carriedTons, 0);
+    const sumEdgeCarried = forward.snapshot.flightCargos.reduce((sum, f) => sum + f.carriedTons, 0);
+    expect(sumOdCarried).toBeCloseTo(sumEdgeCarried, 9);
+  });
+
+  it('rejects invalid cargoRatePerTon even on edges referencing inactive airports', () => {
+    const result = resolveCargoTurn(makeWorld(), [
+      makeEdge({
+        id: 'inactive-bad-rate',
+        originAirportId: 'OLD',
+        destinationAirportId: 'LHR',
+        cargoRatePerTon: -1,
+      }),
+    ]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.message).toBe('Cargo leg rate per ton must be a positive finite number.');
+    }
+  });
+
+  it('keeps an unpriced OD pair bit-for-bit identical when another OD pair in the same call is priced', () => {
+    const world = makeWorld({
+      regions: [REG_NYC, REG_LON, REG_TYO],
+      airports: [JFK, LHR, NRT],
+      bridges: [
+        { regionId: 'reg_nyc', airportId: 'JFK', travelMinutes: 30, transitCost: 10 },
+        { regionId: 'reg_lon', airportId: 'LHR', travelMinutes: 30, transitCost: 10 },
+        { regionId: 'reg_tyo', airportId: 'NRT', travelMinutes: 30, transitCost: 10 },
+      ],
+    });
+    const unpricedEdges: readonly CargoEdge[] = [
+      makeEdge({
+        id: 'u-1',
+        originAirportId: 'JFK',
+        destinationAirportId: 'LHR',
+        cargoCapacityTons: 750,
+        reliability: 0.91,
+      }),
+      makeEdge({
+        id: 'u-2',
+        originAirportId: 'JFK',
+        destinationAirportId: 'LHR',
+        cargoCapacityTons: 320,
+        serviceMode: 'both',
+        reliability: 0.77,
+      }),
+    ];
+    const pricedOtherOdEdge = makeEdge({
+      id: 'p-tyo',
+      originAirportId: 'JFK',
+      destinationAirportId: 'NRT',
+      cargoCapacityTons: 500,
+      cargoRatePerTon: 120,
+    });
+
+    const alone = resolveCargoTurn(world, unpricedEdges);
+    const combined = resolveCargoTurn(world, [...unpricedEdges, pricedOtherOdEdge]);
+    expect(alone.ok).toBe(true);
+    expect(combined.ok).toBe(true);
+    if (!alone.ok || !combined.ok) {
+      return;
+    }
+
+    const aloneMarket = alone.snapshot.odCargoMarkets.find(
+      (m) => m.originRegionId === 'reg_nyc' && m.destinationRegionId === 'reg_lon',
+    );
+    const combinedMarket = combined.snapshot.odCargoMarkets.find(
+      (m) => m.originRegionId === 'reg_nyc' && m.destinationRegionId === 'reg_lon',
+    );
+    expect(combinedMarket).toEqual(aloneMarket);
+
+    for (const edgeId of ['u-1', 'u-2']) {
+      const aloneEdge = alone.snapshot.flightCargos.find((f) => f.cargoEdgeId === edgeId);
+      const combinedEdge = combined.snapshot.flightCargos.find((f) => f.cargoEdgeId === edgeId);
+      expect(combinedEdge).toEqual(aloneEdge);
+    }
+  });
+
+  it('uses base reference rate when OD distanceKm is zero', () => {
+    const regA: RegionNode = { ...REG_NYC, id: 'reg_a', lat: 40.7, lon: -74.0 };
+    const regB: RegionNode = { ...REG_LON, id: 'reg_b', lat: 40.7, lon: -74.0 };
+    const world = makeWorld({
+      regions: [regA, regB],
+      airports: [JFK, LHR],
+      bridges: [
+        { regionId: 'reg_a', airportId: 'JFK', travelMinutes: 20, transitCost: 10 },
+        { regionId: 'reg_b', airportId: 'LHR', travelMinutes: 20, transitCost: 10 },
+      ],
+    });
+    expect(computeDistanceKm(regA, regB)).toBe(0);
+
+    const unpriced = resolveCargoTurn(world, [
+      makeEdge({ id: 'zero-km', cargoCapacityTons: 50_000 }),
+    ]);
+    const atBase = resolveCargoTurn(world, [
+      makeEdge({
+        id: 'zero-km',
+        cargoCapacityTons: 50_000,
+        cargoRatePerTon: CARGO_REFERENCE_RATE_BASE,
+      }),
+    ]);
+    const doubled = resolveCargoTurn(world, [
+      makeEdge({
+        id: 'zero-km',
+        cargoCapacityTons: 50_000,
+        cargoRatePerTon: CARGO_REFERENCE_RATE_BASE * 2,
+      }),
+    ]);
+
+    expect(atBase).toEqual(unpriced);
+    expect(unpriced.ok).toBe(true);
+    expect(doubled.ok).toBe(true);
+    if (!unpriced.ok || !doubled.ok) {
+      return;
+    }
+    const basePotential = unpriced.snapshot.odCargoMarkets[0]?.potentialTons ?? 0;
+    expect(doubled.snapshot.odCargoMarkets[0]?.potentialTons).toBeCloseTo(
+      basePotential * Math.pow(2, -CARGO_PRICE_ELASTICITY),
+      9,
+    );
+  });
+
+  it('handles Number.MIN_VALUE, Number.MAX_VALUE, and share-weight underflow without NaN', () => {
+    const world = pairWorld();
+    const { potentialTons: basePotentialTons } = expectedPotential(REG_NYC, REG_LON, 1);
+
+    const minRate = resolveCargoTurn(world, [
+      makeEdge({ id: 'min-rate', cargoCapacityTons: 100_000, cargoRatePerTon: Number.MIN_VALUE }),
+    ]);
+    expect(minRate.ok).toBe(true);
+    if (!minRate.ok) {
+      return;
+    }
+    expect(minRate.snapshot.odCargoMarkets[0]?.potentialTons).toBeCloseTo(
+      basePotentialTons * CARGO_MAX_DISCOUNT_BOOST,
+      9,
+    );
+
+    const maxRate = resolveCargoTurn(world, [
+      makeEdge({ id: 'max-rate', cargoCapacityTons: 100_000, cargoRatePerTon: Number.MAX_VALUE }),
+    ]);
+    expect(maxRate.ok).toBe(true);
+    if (!maxRate.ok) {
+      return;
+    }
+    expect(maxRate.snapshot.odCargoMarkets[0]).toMatchObject({
+      potentialTons: 0,
+      carriedTons: 0,
+      spilledTons: 0,
+    });
+    expect(maxRate.snapshot.flightCargos[0]).toMatchObject({
+      demandTons: 0,
+      carriedTons: 0,
+      spilledTons: 0,
+      loadFactor: 0,
+    });
+    expect(maxRate.snapshot.diagnostics.totalPotentialTons).toBe(0);
+    expect(maxRate.snapshot.diagnostics.totalCarriedTons).toBe(0);
+    expect(maxRate.snapshot.diagnostics.totalSpilledTons).toBe(0);
+
+    const shareUnderflow = resolveCargoTurn(world, [
+      makeEdge({ id: 'underflow-a', cargoCapacityTons: 1_000, cargoRatePerTon: 1e115 }),
+      makeEdge({ id: 'underflow-b', cargoCapacityTons: 500, cargoRatePerTon: 1e116 }),
+    ]);
+    expect(shareUnderflow.ok).toBe(true);
+    if (!shareUnderflow.ok) {
+      return;
+    }
+    const od = shareUnderflow.snapshot.odCargoMarkets[0];
+    expect(od).toBeDefined();
+    expect(Number.isFinite(od?.potentialTons)).toBe(true);
+    expect(od?.potentialTons ?? 0).toBeGreaterThan(0);
+    expect(od?.carriedTons).toBe(0);
+    expect(od?.spilledTons).toBe(od?.potentialTons);
+    expect(shareUnderflow.snapshot.diagnostics.totalPotentialTons).toBe(od?.potentialTons);
+    expect(shareUnderflow.snapshot.diagnostics.totalCarriedTons).toBe(0);
+    for (const edge of shareUnderflow.snapshot.flightCargos) {
+      expect(edge.demandTons).toBe(0);
+      expect(edge.carriedTons).toBe(0);
+      expect(edge.spilledTons).toBe(0);
+    }
+  });
+
+  it('satisfies the Cauchy-Schwarz per-edge bound across extreme capacity ratios, zero factors, and mixed rates', () => {
+    const world = pairWorld();
+    const distanceKm = computeDistanceKm(REG_NYC, REG_LON);
+    const referenceRate = CARGO_REFERENCE_RATE_BASE + CARGO_REFERENCE_RATE_PER_KM * distanceKm;
+    const { potentialTons: basePotentialTons } = expectedPotential(REG_NYC, REG_LON, 1);
+
+    const edges: readonly CargoEdge[] = [
+      Object.freeze(
+        makeEdge({
+          id: 'tiny-free',
+          cargoCapacityTons: 1e-6,
+          flightMinutes: 420,
+          reliability: 0.9,
+          cargoRatePerTon: Number.MIN_VALUE,
+        }),
+      ),
+      Object.freeze(
+        makeEdge({
+          id: 'huge-zero',
+          cargoCapacityTons: 1e6,
+          flightMinutes: 420,
+          reliability: 0.9,
+          cargoRatePerTon: 1e300,
+        }),
+      ),
+      Object.freeze(
+        makeEdge({
+          id: 'small-unpriced',
+          cargoCapacityTons: 1e-3,
+          flightMinutes: 300,
+          reliability: 0.8,
+        }),
+      ),
+      Object.freeze(
+        makeEdge({
+          id: 'large-high',
+          cargoCapacityTons: 1e5,
+          flightMinutes: 500,
+          reliability: 0.95,
+          cargoRatePerTon: referenceRate * 50,
+        }),
+      ),
+      Object.freeze(
+        makeEdge({
+          id: 'med-discount',
+          cargoCapacityTons: 100,
+          flightMinutes: 400,
+          reliability: 0.85,
+          cargoRatePerTon: referenceRate * 0.5,
+        }),
+      ),
+    ];
+
+    const frozenEdges = Object.freeze([...edges]);
+    const result = resolveCargoTurn(world, frozenEdges);
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+
+    const expectedFactor = (rate: number | undefined): number => {
+      if (rate === undefined) {
+        return 1;
+      }
+      const raw = Math.min(
+        CARGO_MAX_DISCOUNT_BOOST,
+        Math.pow(rate / referenceRate, -CARGO_PRICE_ELASTICITY),
+      );
+      return Number.isFinite(raw) && raw > 0 ? raw : 0;
+    };
+
+    for (const edge of edges) {
+      const snap = result.snapshot.flightCargos.find((f) => f.cargoEdgeId === edge.id);
+      expect(snap).toBeDefined();
+      const f = expectedFactor(edge.cargoRatePerTon);
+      expect(snap?.demandTons ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(
+        basePotentialTons * f + 1e-9,
+      );
+      expect(snap?.carriedTons ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(
+        basePotentialTons * f + 1e-9,
+      );
+    }
+
+    const hugeZeroSnap = result.snapshot.flightCargos.find((f) => f.cargoEdgeId === 'huge-zero');
+    expect(hugeZeroSnap?.demandTons).toBe(0);
+    expect(hugeZeroSnap?.carriedTons).toBe(0);
+
+    const sumOdPotential = result.snapshot.odCargoMarkets.reduce(
+      (sum, m) => sum + m.potentialTons,
+      0,
+    );
+    expect(result.snapshot.diagnostics.totalPotentialTons).toBeCloseTo(sumOdPotential, 9);
+    const od = result.snapshot.odCargoMarkets[0];
+    expect((od?.carriedTons ?? 0) + (od?.spilledTons ?? 0)).toBeCloseTo(od?.potentialTons ?? 0, 9);
   });
 });

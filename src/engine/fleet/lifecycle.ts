@@ -92,6 +92,9 @@ function computeTurnFlightHours(
 ): number {
   let totalHours = 0;
   for (const assignment of assignments) {
+    if (assignment.status === 'paused') {
+      continue;
+    }
     if (!Number.isFinite(assignment.frequencyPerTurn) || assignment.frequencyPerTurn <= 0) {
       continue;
     }
@@ -101,7 +104,8 @@ function computeTurnFlightHours(
       continue;
     }
     const distanceKm = computeDistanceKm(origin, destination);
-    const blockMinutes = computeBlockMinutes(distanceKm, model.cruiseSpeedKts);
+    const legMultiplier = assignment.directionMode === 'round_trip' ? 2 : 1;
+    const blockMinutes = computeBlockMinutes(distanceKm, model.cruiseSpeedKts) * legMultiplier;
     totalHours += (blockMinutes / 60) * assignment.frequencyPerTurn;
   }
   return totalHours;
@@ -296,6 +300,7 @@ export function advanceFleetTurn(
 
   const nextFleet: FleetState = {
     nextAirframeSeq: fleet.nextAirframeSeq,
+    nextRouteSeq: fleet.nextRouteSeq,
     airframes: nextAirframes,
     cabinTemplates: fleet.cabinTemplates,
     manufacturerBacklog: nextBacklog,

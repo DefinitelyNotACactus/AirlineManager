@@ -11,6 +11,7 @@ import type {
   RouteAssignment,
   RouteServiceMode,
 } from '@/engine/fleet/types';
+import { ROUTE_RETURN_EDGE_SUFFIX } from '@/engine/routes/config';
 import { FORBIDDEN_RECORD_KEYS } from '@/engine/world/types';
 import type { ResolvedWorld } from '@/engine/world/types';
 
@@ -23,6 +24,14 @@ function clamp(value: number, min: number, max: number): number {
 
 function isValidId(value: string): boolean {
   return value.trim().length > 0 && !FORBIDDEN_RECORD_KEYS.includes(value);
+}
+
+function isPositiveSafeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+}
+
+function isSupportedDirectionMode(value: unknown): value is 'one_way' | 'round_trip' {
+  return value === 'one_way' || value === 'round_trip';
 }
 
 function readOwnRecordValue<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
@@ -130,13 +139,28 @@ export function projectFleetToCargoEdges(
   const emittedIds = new Set<string>();
 
   for (const assignment of candidates) {
+    if (assignment.status !== 'active') {
+      continue;
+    }
+    if (!isSupportedDirectionMode(assignment.directionMode)) {
+      continue;
+    }
     if (!isValidId(assignment.assignmentId) || !isValidId(assignment.airlineId)) {
       continue;
     }
-    if (emittedIds.has(assignment.assignmentId)) {
+    if (assignment.assignmentId.endsWith(ROUTE_RETURN_EDGE_SUFFIX)) {
       continue;
     }
-    if (!Number.isFinite(assignment.frequencyPerTurn) || assignment.frequencyPerTurn <= 0) {
+    const outboundId = assignment.assignmentId;
+    const isRoundTrip = assignment.directionMode === 'round_trip';
+    const returnId = isRoundTrip ? `${outboundId}${ROUTE_RETURN_EDGE_SUFFIX}` : null;
+    if (emittedIds.has(outboundId) || (returnId !== null && emittedIds.has(returnId))) {
+      continue;
+    }
+    if (!isPositiveSafeInteger(assignment.frequencyPerTurn)) {
+      continue;
+    }
+    if (!isPositiveSafeInteger(assignment.cargoRatePerTon)) {
       continue;
     }
 
@@ -184,9 +208,12 @@ export function projectFleetToCargoEdges(
       continue;
     }
 
-    emittedIds.add(assignment.assignmentId);
+    const reliability = computeReliability(airframe, model);
+    const cargoRatePerTon = assignment.cargoRatePerTon;
+
+    emittedIds.add(outboundId);
     edges.push({
-      id: assignment.assignmentId,
+      id: outboundId,
       airlineId: assignment.airlineId,
       originAirportId: assignment.originAirportId,
       destinationAirportId: assignment.destinationAirportId,
@@ -194,9 +221,27 @@ export function projectFleetToCargoEdges(
       cargoCapacityTons,
       frequencyPerTurn: assignment.frequencyPerTurn,
       flightMinutes,
-      reliability: computeReliability(airframe, model),
+      reliability,
+      cargoRatePerTon,
     });
+
+    if (returnId !== null) {
+      emittedIds.add(returnId);
+      edges.push({
+        id: returnId,
+        airlineId: assignment.airlineId,
+        originAirportId: assignment.destinationAirportId,
+        destinationAirportId: assignment.originAirportId,
+        serviceMode: assignment.serviceMode,
+        cargoCapacityTons,
+        frequencyPerTurn: assignment.frequencyPerTurn,
+        flightMinutes,
+        reliability,
+        cargoRatePerTon,
+      });
+    }
   }
 
+  edges.sort((left, right) => compareUtf16(left.id, right.id));
   return edges;
 }

@@ -3,10 +3,12 @@ import {
   buildDefaultCabinTemplate,
   computeBlockMinutes,
   computeDistanceKm,
+  computeRouteBlockMinutes,
   createEmptyFleetState,
   createEmptyWorldDelta,
   EASA_COUNTRY_CODES,
   isCertifiedForAuthority,
+  MAX_AIRFRAME_UTILIZATION_MINUTES,
   MAX_UTILIZATION_HOURS_PER_TURN,
   resolveEffectiveWorld,
   resolveRegulatoryAuthority,
@@ -265,6 +267,7 @@ function makeAirframe(overrides: Partial<AirframeInstance> = {}): AirframeInstan
     flightHours: 0,
     condition: 1,
     cabinTemplateId: 'tpl-1',
+    homeBaseAirportId: null,
     ...overrides,
   };
 }
@@ -276,9 +279,13 @@ function makeAssignment(overrides: Partial<RouteAssignment> = {}): RouteAssignme
     airlineId: 'air_1',
     originAirportId: 'JFK',
     destinationAirportId: 'LAX',
+    directionMode: 'round_trip',
+    status: 'active',
     serviceMode: 'passenger',
     frequencyPerTurn: 10,
     fares: { economy: 300 },
+    cargoRatePerTon: null,
+    serviceByCabin: {},
     groundQuality: 0.7,
     ...overrides,
   };
@@ -299,7 +306,8 @@ function makeFleet(
 
 describe('fleet restrictions constants', () => {
   it('exports utilization cap, readable service mode labels, and exact 31 EASA country codes', () => {
-    expect(MAX_UTILIZATION_HOURS_PER_TURN).toBe(480);
+    expect(MAX_UTILIZATION_HOURS_PER_TURN).toBe(600);
+    expect(MAX_AIRFRAME_UTILIZATION_MINUTES).toBe(36_000);
     expect(SERVICE_MODE_LABELS).toEqual({
       passenger: 'passenger',
       cargo: 'cargo-only',
@@ -396,7 +404,7 @@ describe('validateRouteAssignment ordered checks', () => {
     expect(
       validateRouteAssignment({
         fleet: makeFleet(),
-        assignment: makeAssignment({ serviceMode: 'both' }),
+        assignment: makeAssignment({ serviceMode: 'both', cargoRatePerTon: 1200 }),
         resolvedWorld: world,
       }),
     ).toEqual({ ok: true });
@@ -404,7 +412,7 @@ describe('validateRouteAssignment ordered checks', () => {
     expect(
       validateRouteAssignment({
         fleet: makeFleet([makeAirframe({ modelId: B777F.id, cabinTemplateId: null })], []),
-        assignment: makeAssignment({ serviceMode: 'cargo', fares: {} }),
+        assignment: makeAssignment({ serviceMode: 'cargo', fares: {}, cargoRatePerTon: 1500 }),
         resolvedWorld: world,
       }),
     ).toEqual({ ok: true });
@@ -417,7 +425,7 @@ describe('validateRouteAssignment ordered checks', () => {
     expect(
       validateRouteAssignment({
         fleet: combiFleet,
-        assignment: makeAssignment({ serviceMode: 'cargo', fares: {} }),
+        assignment: makeAssignment({ serviceMode: 'cargo', fares: {}, cargoRatePerTon: 1500 }),
         resolvedWorld: world,
       }),
     ).toEqual({ ok: true });
@@ -431,7 +439,7 @@ describe('validateRouteAssignment ordered checks', () => {
     expect(
       validateRouteAssignment({
         fleet: combiFleet,
-        assignment: makeAssignment({ serviceMode: 'both' }),
+        assignment: makeAssignment({ serviceMode: 'both', cargoRatePerTon: 1200 }),
         resolvedWorld: world,
       }),
     ).toEqual({ ok: true });
@@ -785,8 +793,65 @@ describe('validateRouteAssignment ordered checks', () => {
     });
   });
 
-  it('check 8: validates cabin template and positive safe-integer fares for passenger-carrying modes only', () => {
+  it('check 8: validates fares in exact 3-step order across plain record, active cabins, and remaining/cargo keys', () => {
     const world = buildWorld();
+    const malformedCopy = 'Ticket fares must be positive whole numbers for valid cabin classes.';
+
+    const inheritedFares = Object.create({ economy: 300 }) as Partial<Record<'economy', number>>;
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet([makeAirframe({ cabinTemplateId: null })], []),
+        assignment: makeAssignment({ fares: inheritedFares }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID', message: malformedCopy });
+
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet(),
+        assignment: makeAssignment({
+          fares: [] as unknown as Partial<Record<'economy', number>>,
+        }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID', message: malformedCopy });
+
+    const protoFares = JSON.parse('{"__proto__": 300, "economy": 300}') as Partial<
+      Record<'economy', number>
+    >;
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet(),
+        assignment: makeAssignment({ fares: protoFares }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID', message: malformedCopy });
+
+    const unknownKeyFares = { economy: 300, super_first: 900 } as unknown as Partial<
+      Record<'economy', number>
+    >;
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet([makeAirframe({ modelId: B777F.id, cabinTemplateId: null })], []),
+        assignment: makeAssignment({
+          serviceMode: 'cargo',
+          cargoRatePerTon: 1200,
+          fares: unknownKeyFares,
+        }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID', message: malformedCopy });
+
+    const nullProtoFares = Object.assign(Object.create(null) as object, {
+      economy: 300,
+    }) as Partial<Record<'economy', number>>;
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet(),
+        assignment: makeAssignment({ fares: nullProtoFares }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: true });
 
     expect(
       validateRouteAssignment({
@@ -817,22 +882,17 @@ describe('validateRouteAssignment ordered checks', () => {
       }),
     ).toMatchObject({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID' });
 
-    const inheritedFares = Object.create({ economy: 300 }) as Partial<Record<'economy', number>>;
     expect(
       validateRouteAssignment({
         fleet: makeFleet(),
-        assignment: makeAssignment({ fares: inheritedFares }),
+        assignment: makeAssignment({ fares: { economy: 199.5, business: 0 } }),
         resolvedWorld: world,
       }),
-    ).toMatchObject({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID' });
-
-    expect(
-      validateRouteAssignment({
-        fleet: makeFleet(),
-        assignment: makeAssignment({ fares: { economy: 199.5 } }),
-        resolvedWorld: world,
-      }),
-    ).toMatchObject({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID' });
+    ).toEqual({
+      ok: false,
+      reasonCode: 'CABIN_OR_FARE_INVALID',
+      message: 'Set a valid ticket fare for Economy before opening this route.',
+    });
 
     expect(
       validateRouteAssignment({
@@ -840,44 +900,335 @@ describe('validateRouteAssignment ordered checks', () => {
         assignment: makeAssignment({ fares: { economy: 0 } }),
         resolvedWorld: world,
       }),
-    ).toMatchObject({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID' });
+    ).toEqual({
+      ok: false,
+      reasonCode: 'CABIN_OR_FARE_INVALID',
+      message: 'Set a valid ticket fare for Economy before opening this route.',
+    });
+
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet(),
+        assignment: makeAssignment({ fares: { business: 900 } }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({
+      ok: false,
+      reasonCode: 'CABIN_OR_FARE_INVALID',
+      message: 'Set a valid ticket fare for Economy before opening this route.',
+    });
+
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet(),
+        assignment: makeAssignment({ fares: { economy: 300, business: 0 } }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID', message: malformedCopy });
+
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet(),
+        assignment: makeAssignment({ fares: { economy: 300, first: 499.5 } }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID', message: malformedCopy });
+
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet(),
+        assignment: makeAssignment({ fares: { economy: 300, business: 1200 } }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: true });
+
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet([makeAirframe({ modelId: B777F.id, cabinTemplateId: null })], []),
+        assignment: makeAssignment({
+          serviceMode: 'cargo',
+          cargoRatePerTon: 1200,
+          fares: { economy: 0 },
+        }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID', message: malformedCopy });
+
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet([makeAirframe({ modelId: B777F.id, cabinTemplateId: null })], []),
+        assignment: makeAssignment({
+          serviceMode: 'cargo',
+          cargoRatePerTon: 1200,
+          fares: { economy: 250 },
+        }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: true });
+
+    for (const badEconomyFare of [-50, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(
+        validateRouteAssignment({
+          fleet: makeFleet(),
+          assignment: makeAssignment({ fares: { economy: badEconomyFare } }),
+          resolvedWorld: world,
+        }),
+      ).toEqual({
+        ok: false,
+        reasonCode: 'CABIN_OR_FARE_INVALID',
+        message: 'Set a valid ticket fare for Economy before opening this route.',
+      });
+    }
+
+    const twoCabinTemplate: CabinTemplate = {
+      ...makeTemplate(),
+      sections: [
+        {
+          cabin: 'economy',
+          lengthShare: 0.6,
+          abreastLayout: '3-3',
+          pitchIn: 31,
+          seatType: 'standard',
+          amenities: { wifi: true, power: true, ife: true },
+        },
+        {
+          cabin: 'business',
+          lengthShare: 0.4,
+          abreastLayout: '2-2',
+          pitchIn: 48,
+          seatType: 'recliner',
+          amenities: { wifi: true, power: true, ife: true },
+        },
+      ],
+    };
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet([makeAirframe()], [twoCabinTemplate]),
+        assignment: makeAssignment({ fares: { economy: 300, business: -50 } }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({
+      ok: false,
+      reasonCode: 'CABIN_OR_FARE_INVALID',
+      message: 'Set a valid ticket fare for Business before opening this route.',
+    });
+
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet(),
+        assignment: makeAssignment({
+          fares: { economy: 200, unknownCabin: 100 } as unknown as Partial<
+            Record<'economy', number>
+          >,
+        }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID', message: malformedCopy });
+
+    for (const forbiddenKey of ['__proto__', 'constructor', 'prototype']) {
+      const nonEnumForbidden = { economy: 0 };
+      Object.defineProperty(nonEnumForbidden, forbiddenKey, {
+        value: 1,
+        enumerable: false,
+        configurable: true,
+      });
+      expect(
+        validateRouteAssignment({
+          fleet: makeFleet(),
+          assignment: makeAssignment({
+            fares: nonEnumForbidden as unknown as Partial<Record<'economy', number>>,
+          }),
+          resolvedWorld: world,
+        }),
+      ).toEqual({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID', message: malformedCopy });
+    }
+
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet(),
+        assignment: makeAssignment({ fares: { economy: 200, business: -50 } }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID', message: malformedCopy });
+
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet(),
+        assignment: makeAssignment({
+          fares: { economy: 200, business: undefined } as unknown as Partial<
+            Record<'economy' | 'business', number>
+          >,
+        }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID', message: malformedCopy });
+
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet([makeAirframe({ modelId: B777F.id, cabinTemplateId: null })], []),
+        assignment: makeAssignment({
+          serviceMode: 'cargo',
+          cargoRatePerTon: 1200,
+          fares: { economy: 1.5 },
+        }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID', message: malformedCopy });
+
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet([makeAirframe({ modelId: B777F.id, cabinTemplateId: null })], []),
+        assignment: makeAssignment({
+          serviceMode: 'cargo',
+          cargoRatePerTon: 1200,
+          fares: { economy: undefined } as unknown as Partial<Record<'economy', number>>,
+        }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: false, reasonCode: 'CABIN_OR_FARE_INVALID', message: malformedCopy });
   });
 
-  it('check 9: validates frequencyPerTurn, groundQuality, and safe-integer projected seatsOffered', () => {
+  it('check 8b: validates cargoRatePerTon across passenger, cargo, and both service modes', () => {
+    const world = buildWorld();
+    const cargoFleet = makeFleet([makeAirframe({ modelId: B777F.id, cabinTemplateId: null })], []);
+
+    for (const unexpectedRate of [0, 500, Number.NaN]) {
+      expect(
+        validateRouteAssignment({
+          fleet: makeFleet(),
+          assignment: makeAssignment({
+            serviceMode: 'passenger',
+            cargoRatePerTon: unexpectedRate,
+          }),
+          resolvedWorld: world,
+        }),
+      ).toEqual({
+        ok: false,
+        reasonCode: 'CARGO_RATE_INVALID',
+        message: 'Cargo rate per ton cannot be set on a passenger-only route.',
+      });
+    }
+
+    const badCargoRates = [
+      null,
+      0,
+      -1,
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.MAX_SAFE_INTEGER + 1,
+    ];
+    for (const badRate of badCargoRates) {
+      expect(
+        validateRouteAssignment({
+          fleet: cargoFleet,
+          assignment: makeAssignment({
+            serviceMode: 'cargo',
+            fares: {},
+            cargoRatePerTon: badRate,
+          }),
+          resolvedWorld: world,
+        }),
+      ).toEqual({
+        ok: false,
+        reasonCode: 'CARGO_RATE_INVALID',
+        message: 'Set a valid cargo rate per ton before opening a cargo route.',
+      });
+
+      expect(
+        validateRouteAssignment({
+          fleet: makeFleet(),
+          assignment: makeAssignment({ serviceMode: 'both', cargoRatePerTon: badRate }),
+          resolvedWorld: world,
+        }),
+      ).toEqual({
+        ok: false,
+        reasonCode: 'CARGO_RATE_INVALID',
+        message: 'Set a valid cargo rate per ton before opening a cargo route.',
+      });
+    }
+  });
+
+  it('check 9: validates integer frequencyPerTurn, directionMode, status, groundQuality, and safe-integer seatsOffered', () => {
     const world = buildWorld();
     const fleet = makeFleet();
 
-    expect(
-      validateRouteAssignment({
-        fleet,
-        assignment: makeAssignment({ frequencyPerTurn: 0 }),
-        resolvedWorld: world,
-      }),
-    ).toMatchObject({ ok: false, reasonCode: 'SCHEDULE_INVALID' });
+    for (const badFreq of [
+      0,
+      -2,
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.MAX_SAFE_INTEGER + 1,
+    ]) {
+      expect(
+        validateRouteAssignment({
+          fleet,
+          assignment: makeAssignment({ frequencyPerTurn: badFreq }),
+          resolvedWorld: world,
+        }),
+      ).toMatchObject({ ok: false, reasonCode: 'SCHEDULE_INVALID' });
+    }
 
     expect(
       validateRouteAssignment({
         fleet,
-        assignment: makeAssignment({ frequencyPerTurn: Number.NaN }),
+        assignment: makeAssignment({
+          directionMode: 'triangle' as unknown as RouteAssignment['directionMode'],
+        }),
         resolvedWorld: world,
       }),
-    ).toMatchObject({ ok: false, reasonCode: 'SCHEDULE_INVALID' });
+    ).toEqual({
+      ok: false,
+      reasonCode: 'SCHEDULE_INVALID',
+      message: 'Route direction mode must be round-trip or one-way.',
+    });
 
     expect(
       validateRouteAssignment({
         fleet,
-        assignment: makeAssignment({ groundQuality: 1.2 }),
+        assignment: makeAssignment({
+          status: 'archived' as unknown as RouteAssignment['status'],
+        }),
         resolvedWorld: world,
       }),
-    ).toMatchObject({ ok: false, reasonCode: 'SCHEDULE_INVALID' });
+    ).toEqual({
+      ok: false,
+      reasonCode: 'SCHEDULE_INVALID',
+      message: 'Route status must be active or paused.',
+    });
+
+    for (const badGroundQuality of [
+      1.2,
+      -0.1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+    ]) {
+      expect(
+        validateRouteAssignment({
+          fleet,
+          assignment: makeAssignment({ groundQuality: badGroundQuality }),
+          resolvedWorld: world,
+        }),
+      ).toMatchObject({ ok: false, reasonCode: 'SCHEDULE_INVALID' });
+    }
 
     expect(
       validateRouteAssignment({
         fleet,
-        assignment: makeAssignment({ groundQuality: -0.1 }),
+        assignment: makeAssignment({ groundQuality: 0 }),
         resolvedWorld: world,
       }),
-    ).toMatchObject({ ok: false, reasonCode: 'SCHEDULE_INVALID' });
+    ).toEqual({ ok: true });
+
+    expect(
+      validateRouteAssignment({
+        fleet,
+        assignment: makeAssignment({ groundQuality: 1 }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: true });
 
     expect(
       validateRouteAssignment({
@@ -888,12 +1239,16 @@ describe('validateRouteAssignment ordered checks', () => {
     ).toMatchObject({ ok: false, reasonCode: 'SCHEDULE_INVALID' });
   });
 
-  it('check 10: allows exact 480-hour utilization, rejects > 480, skips invalid existing routes, and replaces same assignmentId', () => {
+  it('check 10: enforces unified 36000-minute cap with round-trip 2x, paused bypass, and finite/non-finite copy', () => {
     const world = buildWorld();
     const jfkLaxKm = computeDistanceKm(JFK_NODE, LAX_NODE);
-    const blockHours = computeBlockMinutes(jfkLaxKm, B777F.cruiseSpeedKts) / 60;
-    const exactFreq = MAX_UTILIZATION_HOURS_PER_TURN / blockHours;
+    const oneWayMin = computeBlockMinutes(jfkLaxKm, B777F.cruiseSpeedKts);
+    const roundTripMin = computeRouteBlockMinutes(jfkLaxKm, B777F.cruiseSpeedKts, 'round_trip', 1);
+    const maxRoundTripFreq = Math.floor(MAX_AIRFRAME_UTILIZATION_MINUTES / roundTripMin);
+    const maxOneWayFreq = Math.floor(MAX_AIRFRAME_UTILIZATION_MINUTES / oneWayMin);
     const cargoAf = makeAirframe({ modelId: B777F.id, cabinTemplateId: null });
+
+    expect(maxOneWayFreq).toBeGreaterThan(maxRoundTripFreq);
 
     expect(
       validateRouteAssignment({
@@ -901,23 +1256,32 @@ describe('validateRouteAssignment ordered checks', () => {
         assignment: makeAssignment({
           serviceMode: 'cargo',
           fares: {},
-          frequencyPerTurn: exactFreq,
+          cargoRatePerTon: 1200,
+          directionMode: 'round_trip',
+          frequencyPerTurn: maxRoundTripFreq,
         }),
         resolvedWorld: world,
       }),
     ).toEqual({ ok: true });
 
+    const exceededRoundTripNeeded = roundTripMin * (maxRoundTripFreq + 1);
     expect(
       validateRouteAssignment({
         fleet: makeFleet([cargoAf], []),
         assignment: makeAssignment({
           serviceMode: 'cargo',
           fares: {},
-          frequencyPerTurn: exactFreq + 0.01,
+          cargoRatePerTon: 1200,
+          directionMode: 'round_trip',
+          frequencyPerTurn: maxRoundTripFreq + 1,
         }),
         resolvedWorld: world,
       }),
-    ).toMatchObject({ ok: false, reasonCode: 'UTILIZATION_EXCEEDED' });
+    ).toEqual({
+      ok: false,
+      reasonCode: 'UTILIZATION_EXCEEDED',
+      message: `Insufficient aircraft hours: ${String(exceededRoundTripNeeded)} min required, ${String(MAX_AIRFRAME_UTILIZATION_MINUTES)} min remaining this turn.`,
+    });
 
     expect(
       validateRouteAssignment({
@@ -925,22 +1289,36 @@ describe('validateRouteAssignment ordered checks', () => {
         assignment: makeAssignment({
           serviceMode: 'cargo',
           fares: {},
-          frequencyPerTurn: Number.MAX_VALUE,
+          cargoRatePerTon: 1200,
+          directionMode: 'one_way',
+          frequencyPerTurn: maxRoundTripFreq + 1,
         }),
         resolvedWorld: world,
       }),
-    ).toMatchObject({ ok: false, reasonCode: 'UTILIZATION_EXCEEDED' });
+    ).toEqual({ ok: true });
 
     const existingSameId = makeAssignment({
       assignmentId: 'asg-edit',
       serviceMode: 'cargo',
       fares: {},
-      frequencyPerTurn: exactFreq,
+      cargoRatePerTon: 1200,
+      directionMode: 'round_trip',
+      frequencyPerTurn: maxRoundTripFreq,
+    });
+    const pausedExisting = makeAssignment({
+      assignmentId: 'asg-paused',
+      serviceMode: 'cargo',
+      fares: {},
+      cargoRatePerTon: 1200,
+      directionMode: 'round_trip',
+      status: 'paused',
+      frequencyPerTurn: maxRoundTripFreq,
     });
     const invalidExistingMissingAirport = makeAssignment({
       assignmentId: 'asg-missing',
       serviceMode: 'cargo',
       fares: {},
+      cargoRatePerTon: 1200,
       destinationAirportId: 'UNKNOWN',
       frequencyPerTurn: 100,
     });
@@ -948,12 +1326,13 @@ describe('validateRouteAssignment ordered checks', () => {
       assignmentId: 'asg-zero',
       serviceMode: 'cargo',
       fares: {},
+      cargoRatePerTon: 1200,
       frequencyPerTurn: 0,
     });
     const fleetWithExisting = makeFleet(
       [cargoAf],
       [],
-      [existingSameId, invalidExistingMissingAirport, invalidExistingFreq],
+      [existingSameId, pausedExisting, invalidExistingMissingAirport, invalidExistingFreq],
     );
 
     expect(
@@ -963,12 +1342,59 @@ describe('validateRouteAssignment ordered checks', () => {
           assignmentId: 'asg-edit',
           serviceMode: 'cargo',
           fares: {},
-          frequencyPerTurn: exactFreq,
+          cargoRatePerTon: 1200,
+          directionMode: 'round_trip',
+          frequencyPerTurn: maxRoundTripFreq,
         }),
         resolvedWorld: world,
       }),
     ).toEqual({ ok: true });
 
+    const editFleet = makeFleet(
+      [cargoAf],
+      [],
+      [
+        makeAssignment({
+          assignmentId: 'asg-edit',
+          serviceMode: 'cargo',
+          fares: {},
+          cargoRatePerTon: 1200,
+          directionMode: 'round_trip',
+          frequencyPerTurn: maxRoundTripFreq - 5,
+        }),
+        makeAssignment({
+          assignmentId: 'asg-other',
+          serviceMode: 'cargo',
+          fares: {},
+          cargoRatePerTon: 1200,
+          directionMode: 'round_trip',
+          frequencyPerTurn: 5,
+        }),
+      ],
+    );
+    const editNeeded = roundTripMin * (maxRoundTripFreq - 4);
+    const editRemaining = MAX_AIRFRAME_UTILIZATION_MINUTES - roundTripMin * 5;
+    expect(
+      validateRouteAssignment({
+        fleet: editFleet,
+        assignment: makeAssignment({
+          assignmentId: 'asg-edit',
+          serviceMode: 'cargo',
+          fares: {},
+          cargoRatePerTon: 1200,
+          directionMode: 'round_trip',
+          frequencyPerTurn: maxRoundTripFreq - 4,
+        }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({
+      ok: false,
+      reasonCode: 'UTILIZATION_EXCEEDED',
+      message: `Insufficient aircraft hours: ${String(editNeeded)} min required, ${String(editRemaining)} min remaining this turn.`,
+    });
+
+    const remainingAfterExisting =
+      MAX_AIRFRAME_UTILIZATION_MINUTES - maxRoundTripFreq * roundTripMin;
     expect(
       validateRouteAssignment({
         fleet: fleetWithExisting,
@@ -976,10 +1402,95 @@ describe('validateRouteAssignment ordered checks', () => {
           assignmentId: 'asg-new',
           serviceMode: 'cargo',
           fares: {},
+          cargoRatePerTon: 1200,
+          directionMode: 'round_trip',
           frequencyPerTurn: 1,
         }),
         resolvedWorld: world,
       }),
-    ).toMatchObject({ ok: false, reasonCode: 'UTILIZATION_EXCEEDED' });
+    ).toEqual({
+      ok: false,
+      reasonCode: 'UTILIZATION_EXCEEDED',
+      message: `Insufficient aircraft hours: ${String(roundTripMin)} min required, ${String(remainingAfterExisting)} min remaining this turn.`,
+    });
+
+    const saturatedFleet = makeFleet(
+      [cargoAf],
+      [],
+      [
+        makeAssignment({
+          assignmentId: 'asg-over',
+          serviceMode: 'cargo',
+          fares: {},
+          cargoRatePerTon: 1200,
+          directionMode: 'round_trip',
+          frequencyPerTurn: maxRoundTripFreq + 10,
+        }),
+      ],
+    );
+    expect(
+      validateRouteAssignment({
+        fleet: saturatedFleet,
+        assignment: makeAssignment({
+          assignmentId: 'asg-new-on-saturated',
+          serviceMode: 'cargo',
+          fares: {},
+          cargoRatePerTon: 1200,
+          directionMode: 'round_trip',
+          frequencyPerTurn: 1,
+        }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({
+      ok: false,
+      reasonCode: 'UTILIZATION_EXCEEDED',
+      message: `Insufficient aircraft hours: ${String(roundTripMin)} min required, 0 min remaining this turn.`,
+    });
+
+    expect(
+      validateRouteAssignment({
+        fleet: saturatedFleet,
+        assignment: makeAssignment({
+          assignmentId: 'asg-new-paused',
+          serviceMode: 'cargo',
+          fares: {},
+          cargoRatePerTon: 1200,
+          directionMode: 'round_trip',
+          status: 'paused',
+          frequencyPerTurn: 500,
+        }),
+        resolvedWorld: world,
+      }),
+    ).toEqual({ ok: true });
+
+    const ultraSlowModel: AircraftModelSeed = {
+      ...B777F,
+      id: 'ultra_slow',
+      cruiseSpeedKts: 1e-305,
+    };
+    const overflowWorld = buildWorld({
+      aircraftModelsById: {
+        ...world.aircraftModelsById,
+        [ultraSlowModel.id]: ultraSlowModel,
+      },
+    });
+    expect(
+      validateRouteAssignment({
+        fleet: makeFleet([makeAirframe({ modelId: ultraSlowModel.id, cabinTemplateId: null })], []),
+        assignment: makeAssignment({
+          serviceMode: 'cargo',
+          fares: {},
+          cargoRatePerTon: 1200,
+          directionMode: 'round_trip',
+          frequencyPerTurn: 1,
+        }),
+        resolvedWorld: overflowWorld,
+      }),
+    ).toEqual({
+      ok: false,
+      reasonCode: 'UTILIZATION_EXCEEDED',
+      message:
+        'Insufficient aircraft hours: requested schedule exceeds the 36000 min monthly limit.',
+    });
   });
 });

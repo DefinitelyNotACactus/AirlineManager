@@ -94,6 +94,7 @@ function makeAirframe(overrides: Partial<AirframeInstance>): AirframeInstance {
     flightHours: 0,
     condition: 1,
     cabinTemplateId: 'tpl-1',
+    homeBaseAirportId: null,
     ...overrides,
   };
 }
@@ -105,9 +106,13 @@ function makeAssignment(overrides: Partial<RouteAssignment>): RouteAssignment {
     airlineId: 'air_1',
     originAirportId: 'JFK',
     destinationAirportId: 'LAX',
+    directionMode: 'round_trip',
+    status: 'active',
     serviceMode: 'passenger',
     frequencyPerTurn: 10,
     fares: { economy: 250 },
+    cargoRatePerTon: null,
+    serviceByCabin: {},
     groundQuality: 0.7,
     ...overrides,
   };
@@ -339,9 +344,9 @@ describe('advanceFleetTurn active, stored, retired, and retirement rules', () =>
     });
 
     const jfkLaxHours =
-      (computeBlockMinutes(computeDistanceKm(JFK, LAX), A320NEO.cruiseSpeedKts) / 60) * 12;
+      ((computeBlockMinutes(computeDistanceKm(JFK, LAX), A320NEO.cruiseSpeedKts) * 2) / 60) * 12;
     const jfkLhrHours =
-      (computeBlockMinutes(computeDistanceKm(JFK, LHR), A320NEO.cruiseSpeedKts) / 60) * 4;
+      ((computeBlockMinutes(computeDistanceKm(JFK, LHR), A320NEO.cruiseSpeedKts) * 2) / 60) * 4;
     const expectedTurnHours = jfkLaxHours + jfkLhrHours;
     const expectedNextAge = 51;
     const expectedDecay =
@@ -398,6 +403,7 @@ describe('advanceFleetTurn active, stored, retired, and retirement rules', () =>
 
     const fleet = deepFreezeFleet({
       ...createEmptyFleetState(),
+      nextRouteSeq: 13,
       airframes: [retiringByAge, stayingActive],
       routeAssignments: [dropAssignment, keepAssignment],
     });
@@ -407,6 +413,7 @@ describe('advanceFleetTurn active, stored, retired, and retirement rules', () =>
     expect(retired?.status).toBe('retired');
     expect(retired?.ageTurns).toBe(A320NEO.expectedLifespanTurns);
     expect(result.retiredAirframeIds).toEqual(['af-retire']);
+    expect(result.fleet.nextRouteSeq).toBe(13);
     expect(result.fleet.routeAssignments).toEqual([keepAssignment]);
     expect(result.notifications).toEqual([
       {
@@ -418,7 +425,7 @@ describe('advanceFleetTurn active, stored, retired, and retirement rules', () =>
     ]);
 
     const turnHoursRetired =
-      (computeBlockMinutes(computeDistanceKm(JFK, LAX), A320NEO.cruiseSpeedKts) / 60) * 8;
+      ((computeBlockMinutes(computeDistanceKm(JFK, LAX), A320NEO.cruiseSpeedKts) * 2) / 60) * 8;
     const recRetired = result.economics.byAirframe.find((r) => r.airframeId === 'af-retire');
     expect(recRetired?.status).toBe('retired');
     expect(recRetired?.marketValue).toBe(
@@ -573,6 +580,103 @@ describe('advanceFleetTurn active, stored, retired, and retirement rules', () =>
     expect(result.notifications).toEqual([]);
   });
 
+  it('skips paused routes and applies 2x flight hours for round_trip vs 1x for one_way', () => {
+    const oneWayFleet = deepFreezeFleet({
+      ...createEmptyFleetState(),
+      airframes: [makeAirframe({ airframeId: 'af-ow' })],
+      routeAssignments: [
+        makeAssignment({
+          assignmentId: 'asg-ow',
+          airframeId: 'af-ow',
+          originAirportId: 'JFK',
+          destinationAirportId: 'LAX',
+          directionMode: 'one_way',
+          status: 'active',
+          frequencyPerTurn: 6,
+        }),
+        makeAssignment({
+          assignmentId: 'asg-paused',
+          airframeId: 'af-ow',
+          originAirportId: 'JFK',
+          destinationAirportId: 'LHR',
+          directionMode: 'round_trip',
+          status: 'paused',
+          frequencyPerTurn: 20,
+        }),
+      ],
+    });
+    const roundTripFleet = deepFreezeFleet({
+      ...createEmptyFleetState(),
+      airframes: [makeAirframe({ airframeId: 'af-rt' })],
+      routeAssignments: [
+        makeAssignment({
+          assignmentId: 'asg-rt',
+          airframeId: 'af-rt',
+          originAirportId: 'JFK',
+          destinationAirportId: 'LAX',
+          directionMode: 'round_trip',
+          status: 'active',
+          frequencyPerTurn: 6,
+        }),
+      ],
+    });
+
+    const owResult = advanceFleetTurn(oneWayFleet, 1, makeContext({ fuelPricePerKg: 1.0 }));
+    const rtResult = advanceFleetTurn(roundTripFleet, 1, makeContext({ fuelPricePerKg: 1.0 }));
+    const owHours = owResult.fleet.airframes[0]?.flightHours ?? 0;
+    const rtHours = rtResult.fleet.airframes[0]?.flightHours ?? 0;
+    const expectedOneWay =
+      (computeBlockMinutes(computeDistanceKm(JFK, LAX), A320NEO.cruiseSpeedKts) / 60) * 6;
+
+    expect(owHours).toBeCloseTo(expectedOneWay, 8);
+    expect(rtHours).toBeCloseTo(owHours * 2, 8);
+    expect(rtResult.economics.totalFuelCost).toBeCloseTo(owResult.economics.totalFuelCost * 2, 8);
+  });
+
+  it('ignores missing origin, forbidden airport keys, and negative or infinite frequencies in flight hours', () => {
+    const fleet = deepFreezeFleet({
+      ...createEmptyFleetState(),
+      airframes: [makeAirframe({ airframeId: 'af-edge' })],
+      routeAssignments: [
+        makeAssignment({
+          assignmentId: 'asg-missing-origin',
+          airframeId: 'af-edge',
+          originAirportId: 'ZZZ',
+          destinationAirportId: 'LAX',
+          frequencyPerTurn: 10,
+        }),
+        makeAssignment({
+          assignmentId: 'asg-forbidden-origin',
+          airframeId: 'af-edge',
+          originAirportId: 'constructor',
+          destinationAirportId: 'LAX',
+          frequencyPerTurn: 10,
+        }),
+        makeAssignment({
+          assignmentId: 'asg-neg-freq',
+          airframeId: 'af-edge',
+          frequencyPerTurn: -4,
+        }),
+        makeAssignment({
+          assignmentId: 'asg-inf-freq',
+          airframeId: 'af-edge',
+          frequencyPerTurn: Number.POSITIVE_INFINITY,
+        }),
+        makeAssignment({
+          assignmentId: 'asg-paused-ow',
+          airframeId: 'af-edge',
+          directionMode: 'one_way',
+          status: 'paused',
+          frequencyPerTurn: 12,
+        }),
+      ],
+    });
+
+    const result = advanceFleetTurn(fleet, 1, makeContext({ fuelPricePerKg: 1.0 }));
+    expect(result.fleet.airframes[0]?.flightHours).toBe(0);
+    expect(result.economics.totalFuelCost).toBe(0);
+  });
+
   it('guards non-finite expectedLifespanTurns without producing NaN condition', () => {
     const badLifespanModel: AircraftModelSeed = {
       ...A320NEO,
@@ -693,6 +797,7 @@ describe('advanceFleetTurn sorting and prototype safety', () => {
 
     const fleet: FleetState = {
       nextAirframeSeq: 3,
+      nextRouteSeq: 9,
       airframes: [
         makeAirframe({
           airframeId: 'constructor',
@@ -714,6 +819,7 @@ describe('advanceFleetTurn sorting and prototype safety', () => {
 
     const result = advanceFleetTurn(fleet, 1, makeContext());
     expect(result.deliveredAirframeIds).toEqual(['af-safe', 'constructor']);
+    expect(result.fleet.nextRouteSeq).toBe(9);
     expect(Object.keys(result.fleet.manufacturerBacklog)).toEqual([B787_9.id]);
     expect(result.fleet.manufacturerBacklog[B787_9.id]).toEqual({ queuedUnits: 2 });
   });

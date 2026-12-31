@@ -125,6 +125,7 @@ function makeRichWorldDelta(): CampaignWorldDelta {
 function makeRichFleetState(): FleetState {
   return {
     nextAirframeSeq: 5,
+    nextRouteSeq: 4,
     airframes: [
       {
         airframeId: 'af-000001',
@@ -138,6 +139,7 @@ function makeRichFleetState(): FleetState {
         flightHours: 0,
         condition: 1,
         cabinTemplateId: 'tpl-wide',
+        homeBaseAirportId: 'lhr',
       },
       {
         airframeId: 'af-000002',
@@ -151,6 +153,7 @@ function makeRichFleetState(): FleetState {
         flightHours: 8400.5,
         condition: 0.91,
         cabinTemplateId: 'tpl-wide',
+        homeBaseAirportId: 'lhr',
       },
       {
         airframeId: 'af-000003',
@@ -164,6 +167,7 @@ function makeRichFleetState(): FleetState {
         flightHours: 22100,
         condition: 0.72,
         cabinTemplateId: null,
+        homeBaseAirportId: 'fra',
       },
       {
         airframeId: 'af-000004',
@@ -177,6 +181,7 @@ function makeRichFleetState(): FleetState {
         flightHours: 65000,
         condition: 0.24,
         cabinTemplateId: null,
+        homeBaseAirportId: null,
       },
     ],
     cabinTemplates: [
@@ -232,9 +237,32 @@ function makeRichFleetState(): FleetState {
         airlineId: 'airline-a',
         originAirportId: 'lhr',
         destinationAirportId: 'jfk',
+        directionMode: 'round_trip',
+        status: 'active',
         serviceMode: 'passenger',
         frequencyPerTurn: 14,
         fares: { economy: 650, premium_economy: 1200, business: 3400, first: 7200 },
+        cargoRatePerTon: null,
+        serviceByCabin: {
+          economy: {
+            light_snack: 'free',
+            hot_meal: 'free',
+            non_alcoholic_beverages: 'free',
+            alcoholic_beverages: 'unavailable',
+            headphones: 'free',
+            blanket_and_pillow: 'free',
+            amenity_kit: 'unavailable',
+          },
+          first: {
+            light_snack: 'free',
+            hot_meal: 'free',
+            non_alcoholic_beverages: 'free',
+            alcoholic_beverages: 'free',
+            headphones: 'free',
+            blanket_and_pillow: 'free',
+            amenity_kit: 'free',
+          },
+        },
         groundQuality: 0.88,
       },
       {
@@ -243,9 +271,13 @@ function makeRichFleetState(): FleetState {
         airlineId: 'airline-a',
         originAirportId: 'fra',
         destinationAirportId: 'hkg',
+        directionMode: 'one_way',
+        status: 'paused',
         serviceMode: 'cargo',
-        frequencyPerTurn: 8.5,
+        frequencyPerTurn: 8,
         fares: {},
+        cargoRatePerTon: 2400,
+        serviceByCabin: {},
         groundQuality: 0.75,
       },
       {
@@ -254,9 +286,23 @@ function makeRichFleetState(): FleetState {
         airlineId: 'airline-a',
         originAirportId: 'lhr',
         destinationAirportId: 'sin',
+        directionMode: 'round_trip',
+        status: 'active',
         serviceMode: 'both',
         frequencyPerTurn: 6,
         fares: { economy: 900, business: 4200 },
+        cargoRatePerTon: 1800,
+        serviceByCabin: {
+          business: {
+            light_snack: 'free',
+            hot_meal: 'free',
+            non_alcoholic_beverages: 'free',
+            alcoholic_beverages: 'free',
+            headphones: 'free',
+            blanket_and_pillow: 'free',
+            amenity_kit: 'free',
+          },
+        },
         groundQuality: 0.92,
       },
     ],
@@ -271,6 +317,11 @@ describe('serializeSave and deserializeSave', () => {
       scenarioId: 'default',
       worldDelta: makeRichWorldDelta(),
       fleet: makeRichFleetState(),
+      cashByAirline: {
+        'airline-a': 12_500_000.5,
+        'airline-b': -450_000,
+        'airline-c': 0,
+      },
     });
     const states: SimulationState[] = [
       createInitialState(0),
@@ -284,6 +335,7 @@ describe('serializeSave and deserializeSave', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet: createEmptyFleetState(),
+        cashByAirline: {},
       },
     ];
 
@@ -338,6 +390,7 @@ describe('serializeSave and deserializeSave', () => {
       scenarioId: DEFAULT_SCENARIO_ID,
       worldDelta: createEmptyWorldDelta(),
       fleet: createEmptyFleetState(),
+      cashByAirline: {},
     };
     const invalidPayloads = [
       { schemaVersion: 2, state: { ...baseState, turn: -1.5 } },
@@ -419,6 +472,7 @@ describe('loadSave, saveGame, and clearSave', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet: createEmptyFleetState(),
+        cashByAirline: {},
       },
       storage,
     );

@@ -2,9 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_DATASET_VERSION,
   DEFAULT_SCENARIO_ID,
+  buildDefaultCabinTemplate,
   createEmptyWorldDelta,
+  createInitialState,
+  createRoute,
+  pauseRoute,
+  projectFleetToFlightEdges,
   resolveDemandTurn,
   resolveEffectiveWorld,
+  resolveSimulationTurn,
+  type AirframeInstance,
   type AirportNode,
   type CargoSnapshot,
   type DemandDiagnostics,
@@ -18,6 +25,7 @@ import {
   type RegionDisplayMeta,
   type RegionNode,
   type ResolvedWorld,
+  type SimulationState,
 } from '@/engine';
 import { loadDiskDataset, resolveDiskWorld } from '@tests/helpers/loadDiskDataset';
 import {
@@ -2793,6 +2801,391 @@ describe('buildGlobeViewModel', () => {
       });
       const corridor = vm.routesById['cargo-meta|AAA|BBB'];
       expect(corridor?.airlineName).toBe('Global Freight Express');
+    });
+  });
+
+  describe('fleet-projected route corridor parity', () => {
+    interface FleetParityFixture {
+      readonly projectedWorld: ResolvedWorld;
+      readonly demandSnapshot: DemandSnapshot;
+      readonly cargoSnapshot: CargoSnapshot;
+      readonly turnNumber: number;
+      readonly roundTripPaxId: string;
+      readonly oneWayForwardId: string;
+      readonly oneWayReverseId: string;
+      readonly pausedId: string;
+      readonly mixedRoundTripId: string;
+      readonly cargoRoundTripId: string;
+    }
+
+    function createActiveAirframe(
+      airframeId: string,
+      modelId: string,
+      ownerId: string,
+      cabinTemplateId: string | null,
+      homeBaseAirportId: string,
+    ): AirframeInstance {
+      return {
+        airframeId,
+        modelId,
+        ownerId,
+        ownershipType: 'owned',
+        status: 'active',
+        orderTurn: 0,
+        deliveryTurn: 0,
+        ageTurns: 6,
+        flightHours: 1_200,
+        condition: 0.96,
+        cabinTemplateId,
+        homeBaseAirportId,
+      };
+    }
+
+    function buildFleetParityFixture(): FleetParityFixture {
+      const baseDelta = createEmptyWorldDelta();
+      const world = resolveDiskWorld(0, {
+        ...baseDelta,
+        airports: {
+          BSB: { maxRunwayFt: 10_827 },
+          CDG: { maxRunwayFt: 13_829 },
+          GIG: { maxRunwayFt: 13_123 },
+          GRU: { maxRunwayFt: 12_139 },
+          JFK: { maxRunwayFt: 14_511 },
+          LHR: { maxRunwayFt: 12_799 },
+          LIS: { maxRunwayFt: 12_484 },
+        },
+      });
+      const b787 = world.aircraftModelsById['b787_9'];
+      const b777f = world.aircraftModelsById['b777f'];
+      if (b787 === undefined || b777f === undefined) {
+        throw new Error('Expected b787_9 and b777f models in disk world.');
+      }
+      const paxAirlineId = world.playerAirlineId;
+      const paxTemplate = buildDefaultCabinTemplate(paxAirlineId, b787);
+      const pausedTemplate = buildDefaultCabinTemplate('paused-carrier', b787);
+      if (paxTemplate === null || pausedTemplate === null) {
+        throw new Error('Expected default cabin templates for b787_9.');
+      }
+
+      let state: SimulationState = createInitialState(2026, {
+        datasetVersion: world.datasetVersion,
+        scenarioId: world.scenarioId,
+        fleet: {
+          nextAirframeSeq: 5,
+          nextRouteSeq: 1,
+          airframes: [
+            createActiveAirframe('af-pax', b787.id, paxAirlineId, paxTemplate.templateId, 'GRU'),
+            createActiveAirframe('af-mixed', b787.id, paxAirlineId, paxTemplate.templateId, 'GRU'),
+            createActiveAirframe('af-cargo', b777f.id, paxAirlineId, null, 'GRU'),
+            createActiveAirframe(
+              'af-paused',
+              b787.id,
+              'paused-carrier',
+              pausedTemplate.templateId,
+              'GRU',
+            ),
+          ],
+          cabinTemplates: [paxTemplate, pausedTemplate],
+          manufacturerBacklog: {},
+          routeAssignments: [],
+        },
+      });
+
+      const rtPax = createRoute(state, world, {
+        airframeId: 'af-pax',
+        airlineId: paxAirlineId,
+        originAirportId: 'GRU',
+        destinationAirportId: 'JFK',
+        directionMode: 'round_trip',
+        serviceMode: 'passenger',
+        frequencyPerTurn: 10,
+        fares: { economy: 650 },
+      });
+      if (!rtPax.ok) {
+        throw new Error(`rtPax failed: ${rtPax.message}`);
+      }
+      state = rtPax.state;
+
+      const owFwd = createRoute(state, world, {
+        airframeId: 'af-pax',
+        airlineId: paxAirlineId,
+        originAirportId: 'JFK',
+        destinationAirportId: 'LHR',
+        directionMode: 'one_way',
+        serviceMode: 'passenger',
+        frequencyPerTurn: 10,
+        fares: { economy: 550 },
+      });
+      if (!owFwd.ok) {
+        throw new Error(`owFwd failed: ${owFwd.message}`);
+      }
+      state = owFwd.state;
+
+      const owRev = createRoute(state, world, {
+        airframeId: 'af-pax',
+        airlineId: paxAirlineId,
+        originAirportId: 'GRU',
+        destinationAirportId: 'GIG',
+        directionMode: 'one_way',
+        serviceMode: 'passenger',
+        frequencyPerTurn: 10,
+        fares: { economy: 140 },
+      });
+      if (!owRev.ok) {
+        throw new Error(`owRev failed: ${owRev.message}`);
+      }
+      state = owRev.state;
+
+      const pausedCreated = createRoute(state, world, {
+        airframeId: 'af-paused',
+        airlineId: 'paused-carrier',
+        originAirportId: 'GRU',
+        destinationAirportId: 'BSB',
+        directionMode: 'round_trip',
+        serviceMode: 'passenger',
+        frequencyPerTurn: 5,
+        fares: { economy: 180 },
+      });
+      if (!pausedCreated.ok) {
+        throw new Error(`pausedCreated failed: ${pausedCreated.message}`);
+      }
+      const pausedRes = pauseRoute(pausedCreated.state, world, pausedCreated.route.assignmentId);
+      if (!pausedRes.ok) {
+        throw new Error(`pausedRes failed: ${pausedRes.message}`);
+      }
+      state = pausedRes.state;
+
+      const mixedRt = createRoute(state, world, {
+        airframeId: 'af-mixed',
+        airlineId: paxAirlineId,
+        originAirportId: 'GRU',
+        destinationAirportId: 'CDG',
+        directionMode: 'round_trip',
+        serviceMode: 'both',
+        frequencyPerTurn: 10,
+        fares: { economy: 780 },
+        cargoRatePerTon: 4_500,
+      });
+      if (!mixedRt.ok) {
+        throw new Error(`mixedRt failed: ${mixedRt.message}`);
+      }
+      state = mixedRt.state;
+
+      const cargoRt = createRoute(state, world, {
+        airframeId: 'af-cargo',
+        airlineId: paxAirlineId,
+        originAirportId: 'GRU',
+        destinationAirportId: 'LIS',
+        directionMode: 'round_trip',
+        serviceMode: 'cargo',
+        frequencyPerTurn: 8,
+        cargoRatePerTon: 3_800,
+      });
+      if (!cargoRt.ok) {
+        throw new Error(`cargoRt failed: ${cargoRt.message}`);
+      }
+      state = cargoRt.state;
+
+      const flightEdges = projectFleetToFlightEdges(state.fleet, world);
+      const turnResult = resolveSimulationTurn(state, world);
+      if (!turnResult.ok) {
+        throw new Error(`resolveSimulationTurn failed: ${turnResult.message}`);
+      }
+
+      const projectedWorld: ResolvedWorld = {
+        ...world,
+        demandInput: {
+          ...world.demandInput,
+          flightEdges,
+        },
+      };
+
+      return {
+        projectedWorld,
+        demandSnapshot: turnResult.demandSnapshot,
+        cargoSnapshot: turnResult.cargoSnapshot,
+        turnNumber: turnResult.state.turn,
+        roundTripPaxId: rtPax.route.assignmentId,
+        oneWayForwardId: owFwd.route.assignmentId,
+        oneWayReverseId: owRev.route.assignmentId,
+        pausedId: pausedCreated.route.assignmentId,
+        mixedRoundTripId: mixedRt.route.assignmentId,
+        cargoRoundTripId: cargoRt.route.assignmentId,
+      };
+    }
+
+    it('folds round_trip passenger edges into paired legs and one_way routes into a single direction', () => {
+      const fixture = buildFleetParityFixture();
+      const vm = buildGlobeViewModel(
+        fixture.projectedWorld,
+        fixture.demandSnapshot,
+        fixture.turnNumber,
+        fixture.cargoSnapshot,
+      );
+
+      expect(vm.routes).toHaveLength(5);
+
+      const rtCorridor = vm.routesById['meridian|GRU|JFK'];
+      expect(rtCorridor).toBeDefined();
+      expect(rtCorridor?.minAirportId).toBe('GRU');
+      expect(rtCorridor?.maxAirportId).toBe('JFK');
+      expect(rtCorridor?.forwardLeg?.originAirportId).toBe('GRU');
+      expect(rtCorridor?.forwardLeg?.destinationAirportId).toBe('JFK');
+      expect(rtCorridor?.forwardLeg?.flightEdgeIds).toEqual([fixture.roundTripPaxId]);
+      expect(rtCorridor?.reverseLeg?.originAirportId).toBe('JFK');
+      expect(rtCorridor?.reverseLeg?.destinationAirportId).toBe('GRU');
+      expect(rtCorridor?.reverseLeg?.flightEdgeIds).toEqual([`${fixture.roundTripPaxId}:return`]);
+      expect(rtCorridor?.cabinMask).toBe(CABIN_BIT_MASK.economy);
+      expect(rtCorridor?.seatsOffered).toBeGreaterThan(0);
+
+      const owFwdCorridor = vm.routesById['meridian|JFK|LHR'];
+      expect(owFwdCorridor).toBeDefined();
+      expect(owFwdCorridor?.minAirportId).toBe('JFK');
+      expect(owFwdCorridor?.maxAirportId).toBe('LHR');
+      expect(owFwdCorridor?.forwardLeg?.originAirportId).toBe('JFK');
+      expect(owFwdCorridor?.forwardLeg?.destinationAirportId).toBe('LHR');
+      expect(owFwdCorridor?.forwardLeg?.flightEdgeIds).toEqual([fixture.oneWayForwardId]);
+      expect(owFwdCorridor?.reverseLeg).toBeNull();
+
+      const owRevCorridor = vm.routesById['meridian|GIG|GRU'];
+      expect(owRevCorridor).toBeDefined();
+      expect(owRevCorridor?.minAirportId).toBe('GIG');
+      expect(owRevCorridor?.maxAirportId).toBe('GRU');
+      expect(owRevCorridor?.forwardLeg).toBeNull();
+      expect(owRevCorridor?.reverseLeg?.originAirportId).toBe('GRU');
+      expect(owRevCorridor?.reverseLeg?.destinationAirportId).toBe('GIG');
+      expect(owRevCorridor?.reverseLeg?.flightEdgeIds).toEqual([fixture.oneWayReverseId]);
+    });
+
+    it('excludes paused routes from corridors and airport route counts and airlineIds', () => {
+      const fixture = buildFleetParityFixture();
+      const vm = buildGlobeViewModel(
+        fixture.projectedWorld,
+        fixture.demandSnapshot,
+        fixture.turnNumber,
+        fixture.cargoSnapshot,
+      );
+
+      expect(vm.routesById['paused-carrier|BSB|GRU']).toBeUndefined();
+      expect(vm.airlineIds).not.toContain('paused-carrier');
+      for (const route of vm.routes) {
+        const edgeIds = [
+          ...(route.forwardLeg?.flightEdgeIds ?? []),
+          ...(route.reverseLeg?.flightEdgeIds ?? []),
+        ];
+        expect(edgeIds).not.toContain(fixture.pausedId);
+        expect(edgeIds).not.toContain(`${fixture.pausedId}:return`);
+      }
+
+      expect(vm.airportsById['BSB']?.routeCount).toBe(0);
+      expect(vm.airportsById['BSB']?.airlineIds).toEqual([]);
+      expect(vm.airportsById['GRU']?.routeCount).toBe(4);
+      expect(vm.airportsById['GRU']?.airlineIds).toEqual(['meridian']);
+    });
+
+    it('renders cargo-only and mixed round_trip corridors without clobbering passenger metrics', () => {
+      const fixture = buildFleetParityFixture();
+      const vmPaxOnly = buildGlobeViewModel(
+        fixture.projectedWorld,
+        fixture.demandSnapshot,
+        fixture.turnNumber,
+      );
+      const vm = buildGlobeViewModel(
+        fixture.projectedWorld,
+        fixture.demandSnapshot,
+        fixture.turnNumber,
+        fixture.cargoSnapshot,
+      );
+
+      const cargoCorridor = vm.routesById['meridian|GRU|LIS'];
+      expect(cargoCorridor).toBeDefined();
+      if (cargoCorridor === undefined) {
+        return;
+      }
+      expect(cargoCorridor.cabinMask).toBe(0);
+      expect(cargoCorridor.seatsOffered).toBe(0);
+      expect(cargoCorridor.passengersBoarded).toBe(0);
+      expect(cargoCorridor.cabins).toEqual({});
+      expect(cargoCorridor.forwardLeg?.originAirportId).toBe('GRU');
+      expect(cargoCorridor.forwardLeg?.destinationAirportId).toBe('LIS');
+      expect(cargoCorridor.forwardLeg?.flightEdgeIds).toEqual([]);
+      expect(cargoCorridor.reverseLeg?.originAirportId).toBe('LIS');
+      expect(cargoCorridor.reverseLeg?.destinationAirportId).toBe('GRU');
+      expect(cargoCorridor.reverseLeg?.flightEdgeIds).toEqual([]);
+      expect(cargoCorridor.forwardLeg?.cargoCapacityTons).toBeGreaterThan(0);
+      expect(cargoCorridor.forwardLeg?.cargoCarriedTons).toBeGreaterThan(0);
+      expect(cargoCorridor.forwardLeg?.cargoSpilledTons).toBeGreaterThanOrEqual(0);
+      expect(cargoCorridor.forwardLeg?.cargoLoadFactor).toBeGreaterThan(0);
+      expect(cargoCorridor.reverseLeg?.cargoCapacityTons).toBeGreaterThan(0);
+      expect(cargoCorridor.reverseLeg?.cargoCarriedTons).toBeGreaterThan(0);
+      expect(cargoCorridor.reverseLeg?.cargoSpilledTons).toBeGreaterThanOrEqual(0);
+      expect(cargoCorridor.reverseLeg?.cargoLoadFactor).toBeGreaterThan(0);
+      expect(cargoCorridor.cargoCarriedTons).toBeCloseTo(
+        (cargoCorridor.forwardLeg?.cargoCarriedTons ?? 0) +
+          (cargoCorridor.reverseLeg?.cargoCarriedTons ?? 0),
+        12,
+      );
+      expect(cargoCorridor.cargoCapacityTons).toBeCloseTo(
+        (cargoCorridor.forwardLeg?.cargoCapacityTons ?? 0) +
+          (cargoCorridor.reverseLeg?.cargoCapacityTons ?? 0),
+        12,
+      );
+      expect(cargoCorridor.cargoSpilledTons).toBeCloseTo(
+        (cargoCorridor.forwardLeg?.cargoSpilledTons ?? 0) +
+          (cargoCorridor.reverseLeg?.cargoSpilledTons ?? 0),
+        12,
+      );
+      expect(cargoCorridor.cargoLoadFactor).toBeCloseTo(
+        Math.max(
+          cargoCorridor.forwardLeg?.cargoLoadFactor ?? 0,
+          cargoCorridor.reverseLeg?.cargoLoadFactor ?? 0,
+        ),
+        12,
+      );
+
+      const mixedBase = vmPaxOnly.routesById['meridian|CDG|GRU'];
+      const mixedCorridor = vm.routesById['meridian|CDG|GRU'];
+      expect(mixedBase).toBeDefined();
+      expect(mixedCorridor).toBeDefined();
+      if (mixedBase === undefined || mixedCorridor === undefined) {
+        return;
+      }
+      expect(mixedCorridor.forwardLeg?.originAirportId).toBe('CDG');
+      expect(mixedCorridor.forwardLeg?.destinationAirportId).toBe('GRU');
+      expect(mixedCorridor.forwardLeg?.flightEdgeIds).toEqual([
+        `${fixture.mixedRoundTripId}:return`,
+      ]);
+      expect(mixedCorridor.reverseLeg?.originAirportId).toBe('GRU');
+      expect(mixedCorridor.reverseLeg?.destinationAirportId).toBe('CDG');
+      expect(mixedCorridor.reverseLeg?.flightEdgeIds).toEqual([fixture.mixedRoundTripId]);
+      expect(mixedCorridor.forwardLeg?.cargoCapacityTons).toBeGreaterThan(0);
+      expect(mixedCorridor.forwardLeg?.cargoCarriedTons).toBeGreaterThan(0);
+      expect(mixedCorridor.reverseLeg?.cargoCapacityTons).toBeGreaterThan(0);
+      expect(mixedCorridor.reverseLeg?.cargoCarriedTons).toBeGreaterThan(0);
+      expect(mixedCorridor.loadFactor).toBe(mixedBase.loadFactor);
+      expect(mixedCorridor.colorHex).toBe(mixedBase.colorHex);
+      expect(mixedCorridor.seatsOffered).toBe(mixedBase.seatsOffered);
+      expect(mixedCorridor.passengersBoarded).toBe(mixedBase.passengersBoarded);
+      expect(mixedCorridor.cabinMask).toBe(mixedBase.cabinMask);
+    });
+
+    it('produces identical RouteCorridorVMs across repeated buildGlobeViewModel calls', () => {
+      const fixture = buildFleetParityFixture();
+      const first = buildGlobeViewModel(
+        fixture.projectedWorld,
+        fixture.demandSnapshot,
+        fixture.turnNumber,
+        fixture.cargoSnapshot,
+      );
+      const second = buildGlobeViewModel(
+        fixture.projectedWorld,
+        fixture.demandSnapshot,
+        fixture.turnNumber,
+        fixture.cargoSnapshot,
+      );
+
+      expect(second.routes).toEqual(first.routes);
+      expect(JSON.stringify(second.routes)).toBe(JSON.stringify(first.routes));
     });
   });
 });

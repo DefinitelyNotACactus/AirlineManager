@@ -772,8 +772,10 @@ describe('placeAircraftOrder sequencing, backlog queuing, and immutability', () 
         flightHours: 0,
         condition: 1,
         cabinTemplateId: result.fleet.cabinTemplates[0]?.templateId,
+        homeBaseAirportId: null,
       });
       expect(result.fleet.nextAirframeSeq).toBe(expectedSeq + 1);
+      expect(result.fleet.nextRouteSeq).toBe(fleet.nextRouteSeq);
       expect(result.fleet.manufacturerBacklog[A320NEO.id]).toEqual({ queuedUnits: i + 1 });
       expect(result.message).toBe(
         `Order confirmed for Airbus A320neo. Estimated delivery: ${expectedLabel}.`,
@@ -843,6 +845,94 @@ describe('placeAircraftOrder sequencing, backlog queuing, and immutability', () 
     if (resNeg.ok) {
       expect(resNeg.airframe.deliveryTurn).toBe(B777F.baseLeadTurns);
       expect(resNeg.fleet.manufacturerBacklog[B777F.id]).toEqual({ queuedUnits: 1 });
+    }
+  });
+
+  it('validates optional homeBaseAirportId, defaults to null, and preserves nextRouteSeq', () => {
+    const fleet: FleetState = deepFreezeFleet({
+      ...createEmptyFleetState(),
+      nextRouteSeq: 17,
+    });
+
+    const explicitBase = placeAircraftOrder(fleet, {
+      model: A320NEO,
+      ownerId: 'air_1',
+      currentTurn: 0,
+      startYear: 2026,
+      startMonthIndex: 0,
+      homeBaseAirportId: 'JFK',
+    });
+    expect(explicitBase.ok).toBe(true);
+    if (explicitBase.ok) {
+      expect(explicitBase.airframe.homeBaseAirportId).toBe('JFK');
+      expect(explicitBase.fleet.nextRouteSeq).toBe(17);
+    }
+
+    const nullBase = placeAircraftOrder(fleet, {
+      model: A320NEO,
+      ownerId: 'air_1',
+      currentTurn: 0,
+      startYear: 2026,
+      startMonthIndex: 0,
+      homeBaseAirportId: null,
+    });
+    expect(nullBase.ok).toBe(true);
+    if (nullBase.ok) {
+      expect(nullBase.airframe.homeBaseAirportId).toBeNull();
+      expect(nullBase.fleet.nextRouteSeq).toBe(17);
+    }
+
+    const maxLengthBase = 'a'.repeat(64);
+    const omittedBase = placeAircraftOrder(fleet, {
+      model: A320NEO,
+      ownerId: 'air_1',
+      currentTurn: 0,
+      startYear: 2026,
+      startMonthIndex: 0,
+    });
+    expect(omittedBase.ok).toBe(true);
+    if (omittedBase.ok) {
+      expect(omittedBase.airframe.homeBaseAirportId).toBeNull();
+      expect(omittedBase.fleet.nextRouteSeq).toBe(17);
+    }
+
+    const maxBaseOrder = placeAircraftOrder(fleet, {
+      model: A320NEO,
+      ownerId: 'air_1',
+      currentTurn: 0,
+      startYear: 2026,
+      startMonthIndex: 0,
+      homeBaseAirportId: maxLengthBase,
+    });
+    expect(maxBaseOrder.ok).toBe(true);
+    if (maxBaseOrder.ok) {
+      expect(maxBaseOrder.airframe.homeBaseAirportId).toBe(maxLengthBase);
+      expect(maxBaseOrder.fleet.nextRouteSeq).toBe(17);
+    }
+
+    for (const badHomeBase of [
+      '',
+      '   ',
+      ' JFK',
+      'JFK ',
+      'bad id',
+      'a'.repeat(65),
+      '__proto__',
+      'constructor',
+      'prototype',
+    ]) {
+      const rejected = placeAircraftOrder(fleet, {
+        model: A320NEO,
+        ownerId: 'air_1',
+        currentTurn: 0,
+        startYear: 2026,
+        startMonthIndex: 0,
+        homeBaseAirportId: badHomeBase,
+      });
+      expect(rejected).toEqual({
+        ok: false,
+        message: 'Invalid home base airport identifier for aircraft order.',
+      });
     }
   });
 
