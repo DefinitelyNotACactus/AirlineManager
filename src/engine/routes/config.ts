@@ -1,0 +1,3 @@
+import { MAX_UTILIZATION_HOURS_PER_TURN } from '@/engine/fleet/config';
+
+export const MAX_AIRFRAME_UTILIZATION_MINUTES = MAX_UTILIZATION_HOURS_PER_TURN * 60;

@@ -20,15 +20,15 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T3: Unify 600-hour airframe utilization budget, block-time accounting, and route validation
 
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Scope:** `src/engine/fleet/config.ts`, `src/engine/fleet/lifecycle.ts`, `src/engine/fleet/restrictions.ts`, `src/engine/routes/config.ts`, `src/engine/routes/types.ts`, `src/engine/routes/utilization.ts`, `src/engine/index.ts`, `tests/engine/routes/utilization.test.ts`, `tests/engine/fleet/restrictions.test.ts`, `tests/engine/fleet/lifecycle.test.ts`
 - **Covers:** R1, R4, AC1, AC4
 - **Done When:** `MAX_UTILIZATION_HOURS_PER_TURN = 600` (`MAX_AIRFRAME_UTILIZATION_MINUTES = 36_000`) is unified; `AirframeUtilization`, `getDirectionLegMultiplier`, `computeRouteBlockMinutes` (returning `0` on non-positive/non-finite frequency), and `computeAirframeUtilization` (returning zero-utilization summary on missing airframe/model) compute round-trip (`2x`) vs. one-way (`1x`) block + turnaround minutes for `'active'` routes only; `advanceFleetTurn` skips `'paused'` routes and applies `directionMode` to flight hours; `validateRouteAssignment` runs Check 8 in exact 3-step order (plain-record/key check -> required active-cabin fares with unified copy -> remaining non-required/cargo fare integer check), enforces positive safe-integer `frequencyPerTurn`, `cargoRatePerTon` rules (`'CARGO_RATE_INVALID'`), and `36_000`-minute cap with finite and non-finite calm copy (bypassing utilization for `'paused'` routes); `fleet/lifecycle.ts` has zero imports from `routes/`; unit tests pass at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Unified `MAX_UTILIZATION_HOURS_PER_TURN = 600` / `MAX_AIRFRAME_UTILIZATION_MINUTES = 36_000` (`routes/config.ts`), added `AirframeUtilization` (`routes/types.ts`) and `routes/utilization.ts` (`getDirectionLegMultiplier`, `computeRouteBlockMinutes`, `computeAirframeUtilization`), updated `lifecycle.ts` (`paused` = 0h, `round_trip` = `2x`) and `restrictions.ts` (3-step Check 8, Check 8b, integer Check 9, `36_000`m Check 10). Coverage: `fleet/config.ts`, `routes/config.ts`, `routes/utilization.ts` 100%/100%, `lifecycle.ts` 100%/98.57%, `restrictions.ts` 100%/99.27%. Verifier added adversarial tests (`42/42` passing), 0 blockers, 3 nits.
 
 ## T4: Implement granular onboard service scoring, haul-weighted quality blending, and variable service cost
 
-- **Status:** `pending`
+- **Status:** `in_progress`
 - **Scope:** `src/engine/routes/config.ts`, `src/engine/routes/types.ts`, `src/engine/routes/service.ts`, `src/engine/index.ts`, `tests/engine/routes/service.test.ts`
 - **Covers:** R1, R5, AC1, AC5
 - **Done When:** `HaulBucket`, `PartialOnboardServiceByCabin`, `ONBOARD_SERVICE_ITEMS`, `EMPTY_ONBOARD_SERVICE_PROFILE`, `classifyHaulBucket` (mapping `NaN`/`<= 0` to `'short_haul'` and `+Infinity` to `'long_haul'`), `normalizeOnboardServiceProfile`, `computeOnboardServiceScore`, `blendCabinQuality` (clamping both inputs to `[0, 1]` before blending with `0.15 / 0.22 / 0.30` and clamping output to `[0.1, 1.0]`), and `computePerPassengerServiceCost` implement exact R5 tables without modifying `src/engine/fleet/cabin.ts`; unit tests verify haul boundaries, `NaN`/infinite edge cases, cabin expectations, monotonicity, omitted-profile defaults, and cost totals at `>= 90%` per-file coverage with `pnpm run verify:fast` green.

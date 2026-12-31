@@ -18,3 +18,10 @@ export type AirframeRebaseCheck =
       readonly allowed: false;
       readonly currentHomeBaseId: string | null;
     };
+
+export interface AirframeUtilization {
+  readonly usedMinutes: number;
+  readonly maxMinutes: number;
+  readonly remainingMinutes: number;
+  readonly utilizationRatio: number;
+}

@@ -212,6 +212,7 @@ export type {
   FlightCargoSnapshot,
   OdCargoMarketSnapshot,
 } from '@/engine/cargo/types';
+export { MAX_AIRFRAME_UTILIZATION_MINUTES } from '@/engine/routes/config';
 export {
   canConnectRouteToAirframe,
   canRebaseAirframe,
@@ -222,6 +223,12 @@ export {
 } from '@/engine/routes/graph';
 export type {
   AirframeRebaseCheck,
+  AirframeUtilization,
   RoutePausePreview,
   RouteRemovalPreview,
 } from '@/engine/routes/types';
+export {
+  computeAirframeUtilization,
+  computeRouteBlockMinutes,
+  getDirectionLegMultiplier,
+} from '@/engine/routes/utilization';
