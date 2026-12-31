@@ -45,3 +45,11 @@ export const CABIN_LABELS: Readonly<Record<CabinClass, string>> = Object.freeze(
 });
 
 export const ABREAST_LAYOUT_PATTERN = /^[1-9]\d*(?:-[1-9]\d*)*$/;
+
+export const DEFAULT_FUEL_PRICE_PER_KG = 0.85;
+
+export const SCRAP_FLOOR_RATIO = 0.08;
+
+export const OUT_OF_PRODUCTION_VALUE_FACTOR = 0.85;
+
+export const STORAGE_MAINTENANCE_FACTOR = 0.25;

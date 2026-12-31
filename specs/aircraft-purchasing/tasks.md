@@ -28,11 +28,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T4: Implement airframe operating costs, market-value depreciation, and fleet economics summary
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/engine/fleet/config.ts`, `src/engine/fleet/types.ts`, `src/engine/fleet/economics.ts`, `src/engine/index.ts`, `tests/engine/fleet/economics.test.ts`
 - **Covers:** R1, R4, AC1, AC4
 - **Done When:** `computeAgingMultiplier`, `computeAirframeOperatingCost` (with optional `statusOverride`), `computeAirframeMarketValue` (`0` for `'on_order'`, scrap-floored depreciation for delivered statuses), and `summarizeFleetEconomics` (with optional `operatingStatusByAirframe`, graceful missing-model skip, UTF-16-sorted `byAirframe`) implement exact R4 formulas; unit tests cover all statuses, out-of-production depreciation, missing models, and scrap-floor boundaries at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added economics constants (`config.ts`), types (`types.ts`: `AirframeOperatingCost`, `AirframeEconomicsRecord`, `FleetEconomicsSummary`), and `src/engine/fleet/economics.ts` (`computeAgingMultiplier`, `computeAirframeOperatingCost`, `computeAirframeMarketValue`, `summarizeFleetEconomics`), re-exported via `src/engine/index.ts`. All 3 files at 100% Stmts/Branch/Funcs/Lines; `pnpm run verify:fast` exited `0`. Verifier added adversarial tests (`21/21` passing in `economics.test.ts`), 0 blockers, 4 nits.
 
 ## T5: Implement manufacturer ordering and backlog queue
 

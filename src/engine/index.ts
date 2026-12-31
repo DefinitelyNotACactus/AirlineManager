@@ -76,21 +76,34 @@ export type {
 export {
   ABREAST_LAYOUT_PATTERN,
   CABIN_LABELS,
+  DEFAULT_FUEL_PRICE_PER_KG,
   MIN_PITCH_BY_CABIN,
   MIN_SEAT_WIDTH_BY_CABIN,
+  OUT_OF_PRODUCTION_VALUE_FACTOR,
   PITCH_SPAN_BY_CABIN,
+  SCRAP_FLOOR_RATIO,
   SEAT_TYPE_SCORE,
+  STORAGE_MAINTENANCE_FACTOR,
   WIDTH_SPAN_BY_CABIN,
 } from '@/engine/fleet/config';
+export {
+  computeAgingMultiplier,
+  computeAirframeMarketValue,
+  computeAirframeOperatingCost,
+  summarizeFleetEconomics,
+} from '@/engine/fleet/economics';
 export { createEmptyFleetState, EMPTY_FLEET_STATE } from '@/engine/fleet/types';
 export type {
   AircraftModelSeed,
   AircraftRole,
+  AirframeEconomicsRecord,
   AirframeInstance,
+  AirframeOperatingCost,
   AirframeStatus,
   CabinAmenities,
   CabinSectionConfig,
   CabinTemplate,
+  FleetEconomicsSummary,
   FleetState,
   ManufacturerBacklogState,
   ManufacturerSeed,

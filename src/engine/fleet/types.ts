@@ -110,6 +110,34 @@ export interface FleetState {
   readonly routeAssignments: readonly RouteAssignment[];
 }
 
+export interface AirframeOperatingCost {
+  readonly fuelCost: number;
+  readonly maintenanceCost: number;
+  readonly totalCost: number;
+}
+
+export interface AirframeEconomicsRecord {
+  readonly airframeId: string;
+  readonly modelId: string;
+  readonly status: AirframeStatus;
+  readonly marketValue: number;
+  readonly fuelCost: number;
+  readonly maintenanceCost: number;
+  readonly totalOperatingCost: number;
+}
+
+export interface FleetEconomicsSummary {
+  readonly totalMarketValue: number;
+  readonly totalFuelCost: number;
+  readonly totalMaintenanceCost: number;
+  readonly totalOperatingCost: number;
+  readonly activeCount: number;
+  readonly onOrderCount: number;
+  readonly storedCount: number;
+  readonly retiredCount: number;
+  readonly byAirframe: readonly AirframeEconomicsRecord[];
+}
+
 export const EMPTY_FLEET_STATE: FleetState = Object.freeze({
   nextAirframeSeq: 1,
   airframes: Object.freeze([]),
