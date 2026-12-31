@@ -1,5 +1,6 @@
 import { compareUtf16 } from '@/engine/demand/config';
 import type { AirportNode, GroundBridge, RegionAffinity, RegionNode } from '@/engine/demand/types';
+import type { AircraftModelSeed, ManufacturerSeed } from '@/engine/fleet/types';
 import { computeSeasonalFactor, normalizeTurn } from '@/engine/world/calendar';
 import { FORBIDDEN_RECORD_KEYS } from '@/engine/world/types';
 import type {
@@ -823,6 +824,23 @@ export function resolveEffectiveWorld(
     }
   }
 
+  const manufacturersById: Record<string, ManufacturerSeed> = {};
+  for (const manufacturer of worldSeed.manufacturers) {
+    if (!isForbiddenKey(manufacturer.id)) {
+      manufacturersById[manufacturer.id] = { ...manufacturer };
+    }
+  }
+
+  const aircraftModelsById: Record<string, AircraftModelSeed> = {};
+  for (const model of worldSeed.aircraftModels) {
+    if (!isForbiddenKey(model.id)) {
+      aircraftModelsById[model.id] = {
+        ...model,
+        certifications: [...model.certifications],
+      };
+    }
+  }
+
   return {
     asOf: worldSeed.asOf,
     datasetVersion: worldSeed.datasetVersion,
@@ -850,6 +868,8 @@ export function resolveEffectiveWorld(
     regionsMeta,
     bridgesMeta,
     airlinesMeta,
+    manufacturersById,
+    aircraftModelsById,
     previewBaseline: { ...scenarioSeed.previewBaseline },
     warnings,
   };

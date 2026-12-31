@@ -106,3 +106,104 @@ export type {
   TimelineTargetType,
   WorldSeed,
 } from '@/engine/world/types';
+export {
+  buildDefaultCabinTemplate,
+  calculateCabinLayout,
+  computeCabinQuality,
+} from '@/engine/fleet/cabin';
+export type {
+  CabinLayout,
+  CabinLayoutResult,
+  CabinQualityInput,
+  CalculatedCabinSection,
+} from '@/engine/fleet/cabin';
+export {
+  ABREAST_LAYOUT_PATTERN,
+  AIRFRAME_ID_PAD_LENGTH,
+  BASE_CONDITION_DECAY_PER_TURN,
+  CABIN_LABELS,
+  DEFAULT_FUEL_PRICE_PER_KG,
+  EASA_COUNTRY_CODES,
+  FLIGHT_HOUR_CONDITION_DECAY,
+  KNOTS_TO_KMH,
+  MAX_UTILIZATION_HOURS_PER_TURN,
+  MIN_PITCH_BY_CABIN,
+  MIN_SEAT_WIDTH_BY_CABIN,
+  OUT_OF_PRODUCTION_VALUE_FACTOR,
+  PITCH_SPAN_BY_CABIN,
+  RETIREMENT_CONDITION_THRESHOLD,
+  SCRAP_FLOOR_RATIO,
+  SEAT_TYPE_SCORE,
+  SERVICE_MODE_LABELS,
+  STORAGE_CONDITION_DECAY_FACTOR,
+  STORAGE_MAINTENANCE_FACTOR,
+  TEMPLATE_ID_MAX_LENGTH,
+  TURNAROUND_BLOCK_BUFFER_MIN,
+  WIDTH_SPAN_BY_CABIN,
+} from '@/engine/fleet/config';
+export {
+  computeAgingMultiplier,
+  computeAirframeMarketValue,
+  computeAirframeOperatingCost,
+  summarizeFleetEconomics,
+} from '@/engine/fleet/economics';
+export { advanceFleetTurn, computeBlockMinutes } from '@/engine/fleet/lifecycle';
+export { placeAircraftOrder } from '@/engine/fleet/orders';
+export { projectFleetToFlightEdges } from '@/engine/fleet/projectEdges';
+export {
+  isCertifiedForAuthority,
+  resolveRegulatoryAuthority,
+  validateRouteAssignment,
+} from '@/engine/fleet/restrictions';
+export { createEmptyFleetState, EMPTY_FLEET_STATE } from '@/engine/fleet/types';
+export type {
+  AircraftModelSeed,
+  AircraftRole,
+  AirframeEconomicsRecord,
+  AirframeInstance,
+  AirframeOperatingCost,
+  AirframeStatus,
+  CabinAmenities,
+  CabinSectionConfig,
+  CabinTemplate,
+  FleetEconomicsSummary,
+  FleetState,
+  FleetTurnContext,
+  FleetTurnNotification,
+  FleetTurnNotificationKind,
+  FleetTurnResult,
+  ManufacturerBacklogState,
+  ManufacturerSeed,
+  OwnershipType,
+  PlaceAircraftOrderRequest,
+  PlaceAircraftOrderResult,
+  RegulatoryAuthority,
+  RouteAssignment,
+  RouteServiceMode,
+  RouteValidationReasonCode,
+  RouteValidationResult,
+  SeatType,
+  ValidateRouteAssignmentInput,
+} from '@/engine/fleet/types';
+export {
+  CARGO_DEMAND_SCALE,
+  CARGO_DISTANCE_DECAY_KM,
+  CARGO_DISTANCE_REF_KM,
+  CARGO_MAX_DISTANCE_FACTOR,
+  CARGO_MIN_DISTANCE_FACTOR,
+  CARGO_MIN_DISTANCE_KM,
+  CARGO_MIN_WEIGHT_MINUTES,
+  PAYLOAD_RANGE_KNEE_RATIO,
+  PAYLOAD_RANGE_MAX_TAPER,
+} from '@/engine/cargo/config';
+export { computeEffectiveCargoTons, projectFleetToCargoEdges } from '@/engine/cargo/project';
+export { resolveCargoTurn } from '@/engine/cargo/resolve';
+export type {
+  CargoDiagnostics,
+  CargoEdge,
+  CargoEngineResult,
+  CargoServiceMode,
+  CargoSnapshot,
+  FlightCargoSnapshot,
+  OdCargoMarketSnapshot,
+} from '@/engine/cargo/types';

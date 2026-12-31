@@ -3,11 +3,19 @@ import {
   DEFAULT_DATASET_VERSION,
   DEFAULT_SCENARIO_ID,
   advanceTurn,
+  createEmptyFleetState,
   createEmptyWorldDelta,
   createInitialState,
   nextRandom,
 } from '@/engine';
-import type { CampaignWorldDelta, SimulationState, TimedWorldModifier } from '@/engine';
+import type {
+  AircraftModelSeed,
+  CampaignWorldDelta,
+  FleetState,
+  FleetTurnContext,
+  SimulationState,
+  TimedWorldModifier,
+} from '@/engine';
 
 const MAX_UINT32 = 4294967295;
 const SOAK_TURNS = 500;
@@ -16,11 +24,44 @@ function makeWorldFields(
   datasetVersion = DEFAULT_DATASET_VERSION,
   scenarioId = DEFAULT_SCENARIO_ID,
   worldDelta: CampaignWorldDelta = createEmptyWorldDelta(),
-): Pick<SimulationState, 'datasetVersion' | 'scenarioId' | 'worldDelta'> {
+  fleet: FleetState = createEmptyFleetState(),
+): Pick<SimulationState, 'datasetVersion' | 'scenarioId' | 'worldDelta' | 'fleet'> {
   return {
     datasetVersion,
     scenarioId,
     worldDelta,
+    fleet,
+  };
+}
+
+function makeTestModel(): AircraftModelSeed {
+  return {
+    id: 'a320neo',
+    manufacturerId: 'airbus',
+    family: 'A320',
+    name: 'Airbus A320neo',
+    role: 'passenger',
+    launchYear: 2016,
+    endOfProductionYear: null,
+    cruiseSpeedKts: 447,
+    rangeKm: 6300,
+    minRunwayFt: 6500,
+    certifications: ['EASA', 'FAA'],
+    cabinLengthIn: 1083,
+    cabinWidthIn: 145,
+    aisleCount: 1,
+    aisleWidthIn: 20,
+    galleyLavLengthIn: 150,
+    maxExitLimit: 194,
+    bellyCargoTons: 16,
+    totalCargoTons: 16,
+    listPrice: 110_600_000,
+    fuelBurnPerHour: 2450,
+    baseMaintenancePerTurn: 145_000,
+    baseMaintenancePerFlightHour: 520,
+    expectedLifespanTurns: 300,
+    baseLeadTurns: 6,
+    monthlyProductionRate: 50,
   };
 }
 
@@ -52,15 +93,17 @@ describe('createInitialState', () => {
     });
   });
 
-  it('creates a fresh empty worldDelta on each default call', () => {
+  it('creates a fresh empty worldDelta and fleet on each default call', () => {
     const first = createInitialState(1);
     const second = createInitialState(1);
 
     expect(first.worldDelta).not.toBe(second.worldDelta);
     expect(first.worldDelta.modifiers).not.toBe(second.worldDelta.modifiers);
+    expect(first.fleet).not.toBe(second.fleet);
+    expect(first.fleet.airframes).not.toBe(second.fleet.airframes);
   });
 
-  it('applies explicit datasetVersion, scenarioId, and worldDelta options', () => {
+  it('applies explicit datasetVersion, scenarioId, worldDelta, and fleet options', () => {
     const worldDelta: CampaignWorldDelta = {
       regions: { lon: { populationMul: 1.1 } },
       airports: {},
@@ -68,11 +111,33 @@ describe('createInitialState', () => {
       affinities: {},
       modifiers: [],
     };
+    const fleet: FleetState = {
+      nextAirframeSeq: 2,
+      airframes: [
+        {
+          airframeId: 'af-000001',
+          modelId: 'a320neo',
+          ownerId: 'airline-a',
+          ownershipType: 'owned',
+          status: 'active',
+          orderTurn: 0,
+          deliveryTurn: 0,
+          ageTurns: 12,
+          flightHours: 2400,
+          condition: 0.95,
+          cabinTemplateId: 'tpl-1',
+        },
+      ],
+      cabinTemplates: [],
+      manufacturerBacklog: {},
+      routeAssignments: [],
+    };
 
     const state = createInitialState(77, {
       datasetVersion: 'world-custom-2027.01',
       scenarioId: 'era-1990',
       worldDelta,
+      fleet,
     });
 
     expect(state).toEqual({
@@ -82,6 +147,7 @@ describe('createInitialState', () => {
       datasetVersion: 'world-custom-2027.01',
       scenarioId: 'era-1990',
       worldDelta,
+      fleet,
     });
   });
 });
@@ -217,6 +283,109 @@ describe('advanceTurn', () => {
         expect(state.rngState).not.toBe(previousRngState);
       }
     }
+  });
+
+  it('preserves state.fleet unchanged when fleetContext is omitted', () => {
+    const fleet: FleetState = Object.freeze({
+      nextAirframeSeq: 2,
+      airframes: Object.freeze([
+        Object.freeze({
+          airframeId: 'af-000001',
+          modelId: 'a320neo',
+          ownerId: 'airline-a',
+          ownershipType: 'owned' as const,
+          status: 'on_order' as const,
+          orderTurn: 0,
+          deliveryTurn: 1,
+          ageTurns: 0,
+          flightHours: 0,
+          condition: 1,
+          cabinTemplateId: null,
+        }),
+      ]),
+      cabinTemplates: Object.freeze([]),
+      manufacturerBacklog: Object.freeze({ a320neo: Object.freeze({ queuedUnits: 1 }) }),
+      routeAssignments: Object.freeze([]),
+    });
+    const initial = Object.freeze(createInitialState(10, { fleet }));
+
+    const next = advanceTurn(initial);
+
+    expect(next.turn).toBe(1);
+    expect(next.fleet).toBe(fleet);
+  });
+
+  it('immutably advances state.fleet when fleetContext is supplied', () => {
+    const model = makeTestModel();
+    const initialFleet: FleetState = Object.freeze({
+      nextAirframeSeq: 3,
+      airframes: Object.freeze([
+        Object.freeze({
+          airframeId: 'af-000001',
+          modelId: model.id,
+          ownerId: 'airline-a',
+          ownershipType: 'owned' as const,
+          status: 'on_order' as const,
+          orderTurn: 0,
+          deliveryTurn: 1,
+          ageTurns: 0,
+          flightHours: 0,
+          condition: 1,
+          cabinTemplateId: null,
+        }),
+        Object.freeze({
+          airframeId: 'af-000002',
+          modelId: model.id,
+          ownerId: 'airline-a',
+          ownershipType: 'owned' as const,
+          status: 'active' as const,
+          orderTurn: 0,
+          deliveryTurn: 0,
+          ageTurns: 5,
+          flightHours: 1000,
+          condition: 0.98,
+          cabinTemplateId: null,
+        }),
+      ]),
+      cabinTemplates: Object.freeze([]),
+      manufacturerBacklog: Object.freeze({ [model.id]: Object.freeze({ queuedUnits: 1 }) }),
+      routeAssignments: Object.freeze([
+        Object.freeze({
+          assignmentId: 'rt-1',
+          airframeId: 'af-000002',
+          airlineId: 'airline-a',
+          originAirportId: 'lhr',
+          destinationAirportId: 'cdg',
+          serviceMode: 'passenger' as const,
+          frequencyPerTurn: 10,
+          fares: Object.freeze({ economy: 180 }),
+          groundQuality: 0.8,
+        }),
+      ]),
+    });
+    const fleetContext: FleetTurnContext = {
+      modelsById: { [model.id]: model },
+      airportCoordsById: {
+        lhr: { lat: 51.47, lon: -0.4543 },
+        cdg: { lat: 49.0097, lon: 2.5479 },
+      },
+      currentYear: 2026,
+    };
+    const initial = Object.freeze(createInitialState(42, { fleet: initialFleet }));
+
+    const next = advanceTurn(initial, fleetContext);
+
+    expect(next.turn).toBe(1);
+    expect(next.fleet).not.toBe(initialFleet);
+    expect(initial.fleet.airframes[0]?.status).toBe('on_order');
+    expect(initial.fleet.airframes[1]?.ageTurns).toBe(5);
+    expect(initial.fleet.manufacturerBacklog[model.id]?.queuedUnits).toBe(1);
+
+    expect(next.fleet.airframes[0]?.status).toBe('active');
+    expect(next.fleet.manufacturerBacklog[model.id]?.queuedUnits).toBe(0);
+    expect(next.fleet.airframes[1]?.ageTurns).toBe(6);
+    expect(next.fleet.airframes[1]?.flightHours).toBeGreaterThan(1000);
+    expect(next.fleet.airframes[1]?.condition).toBeLessThan(0.98);
   });
 
   it('diverges across distinct seeds', () => {

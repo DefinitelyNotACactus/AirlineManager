@@ -136,6 +136,39 @@ function createBaseWorldSeed(overrides?: Partial<WorldSeed>): WorldSeed {
       },
     ],
     timeline: [],
+    manufacturers: [
+      { id: 'airbus', name: 'Airbus', countryCode: 'FR', foundedYear: 1970, closedYear: null },
+    ],
+    aircraftModels: [
+      {
+        id: 'a320neo',
+        manufacturerId: 'airbus',
+        family: 'A320neo',
+        name: 'Airbus A320neo',
+        role: 'passenger',
+        launchYear: 2016,
+        endOfProductionYear: null,
+        cruiseSpeedKts: 447,
+        rangeKm: 6300,
+        minRunwayFt: 6800,
+        certifications: ['EASA', 'FAA'],
+        cabinLengthIn: 1080,
+        cabinWidthIn: 126,
+        aisleCount: 1,
+        aisleWidthIn: 18,
+        galleyLavLengthIn: 180,
+        maxExitLimit: 194,
+        bellyCargoTons: 16.5,
+        totalCargoTons: 16.5,
+        listPrice: 110_600_000,
+        fuelBurnPerHour: 2400,
+        baseMaintenancePerTurn: 180_000,
+        baseMaintenancePerFlightHour: 620,
+        expectedLifespanTurns: 300,
+        baseLeadTurns: 6,
+        monthlyProductionRate: 12,
+      },
+    ],
     ...overrides,
   };
 }
@@ -235,6 +268,13 @@ describe('engine/world/resolve', () => {
     expect(resolvedTurn0.bridgesMeta['nyc|JFK']?.accessType).toBe('metro');
     expect(resolvedTurn0.regionsMeta['nyc']?.landmassId).toBe('north-america');
     expect(resolvedTurn0.airlinesMeta['meridian']?.colorHex).toBe(0x38bdf8);
+    expect(resolvedTurn0.manufacturersById['airbus']?.name).toBe('Airbus');
+    expect(resolvedTurn0.aircraftModelsById['a320neo']?.certifications).toEqual(['EASA', 'FAA']);
+    expect(resolvedTurn0.manufacturersById['airbus']).not.toBe(world.manufacturers[0]);
+    expect(resolvedTurn0.aircraftModelsById['a320neo']).not.toBe(world.aircraftModels[0]);
+    expect(resolvedTurn0.aircraftModelsById['a320neo']?.certifications).not.toBe(
+      world.aircraftModels[0]?.certifications,
+    );
 
     const lonNyc = resolvedTurn0.demandInput.affinities?.[0];
     expect(lonNyc).toEqual({
@@ -1748,5 +1788,41 @@ describe('engine/world/resolve', () => {
       OPM: false,
       MUL: true,
     });
+  });
+
+  it('skips forbidden prototype keys when indexing manufacturers and aircraft models', () => {
+    const baseWorld = createBaseWorldSeed();
+    const baseModel = baseWorld.aircraftModels[0];
+    const baseManufacturer = baseWorld.manufacturers[0];
+    expect(baseModel).toBeDefined();
+    expect(baseManufacturer).toBeDefined();
+    if (baseModel === undefined || baseManufacturer === undefined) {
+      return;
+    }
+
+    const world = createBaseWorldSeed({
+      manufacturers: [
+        baseManufacturer,
+        { ...baseManufacturer, id: '__proto__' },
+        { ...baseManufacturer, id: 'constructor' },
+        { ...baseManufacturer, id: 'prototype' },
+      ],
+      aircraftModels: [
+        baseModel,
+        { ...baseModel, id: '__proto__' },
+        { ...baseModel, id: 'constructor' },
+        { ...baseModel, id: 'prototype' },
+      ],
+    });
+    const resolved = resolveEffectiveWorld(world, createBaseScenarioSeed(), EMPTY_WORLD_DELTA, 0);
+
+    expect(Object.keys(resolved.manufacturersById)).toEqual(['airbus']);
+    expect(Object.keys(resolved.aircraftModelsById)).toEqual(['a320neo']);
+    expect(Object.prototype.hasOwnProperty.call(resolved.manufacturersById, 'constructor')).toBe(
+      false,
+    );
+    expect(Object.prototype.hasOwnProperty.call(resolved.aircraftModelsById, 'prototype')).toBe(
+      false,
+    );
   });
 });

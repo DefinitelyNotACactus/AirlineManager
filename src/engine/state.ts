@@ -1,3 +1,5 @@
+import { createEmptyFleetState } from '@/engine/fleet/types';
+import type { FleetState } from '@/engine/fleet/types';
 import { normalizeSeed } from '@/engine/rng';
 import {
   DEFAULT_DATASET_VERSION,
@@ -10,6 +12,7 @@ export interface CreateInitialStateOptions {
   readonly datasetVersion?: string;
   readonly scenarioId?: string;
   readonly worldDelta?: CampaignWorldDelta;
+  readonly fleet?: FleetState;
 }
 
 export interface SimulationState {
@@ -19,6 +22,7 @@ export interface SimulationState {
   readonly datasetVersion: string;
   readonly scenarioId: string;
   readonly worldDelta: CampaignWorldDelta;
+  readonly fleet: FleetState;
 }
 
 export function createInitialState(
@@ -33,5 +37,6 @@ export function createInitialState(
     datasetVersion: options?.datasetVersion ?? DEFAULT_DATASET_VERSION,
     scenarioId: options?.scenarioId ?? DEFAULT_SCENARIO_ID,
     worldDelta: options?.worldDelta ?? createEmptyWorldDelta(),
+    fleet: options?.fleet ?? createEmptyFleetState(),
   };
 }

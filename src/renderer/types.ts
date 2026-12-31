@@ -163,6 +163,10 @@ export interface RouteLegVM {
   readonly spilledDemand: number;
   readonly colorHex: number;
   readonly cabins: Readonly<Partial<Record<CabinClass, CabinSliceVM>>>;
+  readonly cargoCarriedTons?: number;
+  readonly cargoCapacityTons?: number;
+  readonly cargoSpilledTons?: number;
+  readonly cargoLoadFactor?: number;
 }
 
 export interface RouteCorridorVM {
@@ -193,6 +197,10 @@ export interface RouteCorridorVM {
   readonly spilledDemand: number;
   readonly colorHex: number;
   readonly cabins: Readonly<Partial<Record<CabinClass, CabinSliceVM>>>;
+  readonly cargoCarriedTons?: number;
+  readonly cargoCapacityTons?: number;
+  readonly cargoSpilledTons?: number;
+  readonly cargoLoadFactor?: number;
 }
 
 export interface OdChordVM {

@@ -22,6 +22,8 @@ function createDatasetFiles(): RawDatasetFiles {
       bridges: 'world/bridges.json',
       affinities: 'world/affinities.json',
       timeline: 'world/timeline.json',
+      manufacturers: 'world/manufacturers.json',
+      aircraftModels: 'world/aircraft-models.json',
     },
     scenarios: {
       default: {
@@ -133,6 +135,39 @@ function createDatasetFiles(): RawDatasetFiles {
     ],
     affinities: [],
     timeline: [],
+    manufacturers: [
+      { id: 'airbus', name: 'Airbus', countryCode: 'FR', foundedYear: 1970, closedYear: null },
+    ],
+    aircraftModels: [
+      {
+        id: 'a320neo',
+        manufacturerId: 'airbus',
+        family: 'A320neo',
+        name: 'Airbus A320neo',
+        role: 'passenger',
+        launchYear: 2016,
+        endOfProductionYear: null,
+        cruiseSpeedKts: 447,
+        rangeKm: 6300,
+        minRunwayFt: 6800,
+        certifications: ['EASA', 'FAA'],
+        cabinLengthIn: 1080,
+        cabinWidthIn: 126,
+        aisleCount: 1,
+        aisleWidthIn: 18,
+        galleyLavLengthIn: 180,
+        maxExitLimit: 194,
+        bellyCargoTons: 16.5,
+        totalCargoTons: 16.5,
+        listPrice: 110_600_000,
+        fuelBurnPerHour: 2400,
+        baseMaintenancePerTurn: 180_000,
+        baseMaintenancePerFlightHour: 620,
+        expectedLifespanTurns: 300,
+        baseLeadTurns: 6,
+        monthlyProductionRate: 12,
+      },
+    ],
   };
 
   const scenarioSeed: ScenarioSeed = {

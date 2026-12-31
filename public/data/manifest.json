@@ -32,7 +32,9 @@
     "airports": "world/airports.json",
     "bridges": "world/bridges.json",
     "affinities": "world/affinities.json",
-    "timeline": "world/timeline.json"
+    "timeline": "world/timeline.json",
+    "manufacturers": "world/manufacturers.json",
+    "aircraftModels": "world/aircraft-models.json"
   },
   "scenarios": {
     "default": {

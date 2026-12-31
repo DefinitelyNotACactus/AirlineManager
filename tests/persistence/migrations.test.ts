@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_DATASET_VERSION, DEFAULT_SCENARIO_ID, createEmptyWorldDelta } from '@/engine';
+import {
+  DEFAULT_DATASET_VERSION,
+  DEFAULT_SCENARIO_ID,
+  createEmptyFleetState,
+  createEmptyWorldDelta,
+} from '@/engine';
 import { CURRENT_SCHEMA_VERSION, migrateEnvelope, productionMigrations } from '@/persistence';
 import type { MigrationRegistry } from '@/persistence';
 
@@ -14,6 +19,7 @@ describe('migrateEnvelope', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
+        fleet: createEmptyFleetState(),
       },
     };
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  ABREAST_LAYOUT_PATTERN,
   COMPOSITE_KEY_PATTERN,
   COUNTRY_CODE_PATTERN,
   ENTITY_ID_PATTERN,
@@ -9,10 +10,18 @@ import {
 import type {
   AccessType,
   AffinityDelta,
+  AirframeInstance,
   AirportDelta,
+  CabinAmenities,
+  CabinClass,
+  CabinSectionConfig,
+  CabinTemplate,
   CampaignWorldDelta,
+  FleetState,
   GroundBridgeDelta,
+  ManufacturerBacklogState,
   RegionDelta,
+  RouteAssignment,
   SimulationState,
   TimedWorldModifier,
 } from '@/engine';
@@ -21,8 +30,15 @@ export const CURRENT_SCHEMA_VERSION = 2;
 export const MAX_UINT32 = 4294967295;
 export const MAX_DELTA_ENTRIES_PER_MAP = 10_000;
 export const MAX_TIMED_MODIFIERS = 256;
+export const MAX_FLEET_AIRFRAMES = 5_000;
+export const MAX_CABIN_TEMPLATES = 1_000;
+export const MAX_ROUTE_ASSIGNMENTS = 10_000;
+export const MAX_BACKLOG_MODELS = 500;
 
 const MAX_DATASET_VERSION_LENGTH = 128;
+const MAX_CABIN_TEMPLATE_NAME_LENGTH = 128;
+const MAX_ABREAST_LAYOUT_LENGTH = 32;
+const LENGTH_SHARE_SUM_EPSILON = 1e-9;
 
 const uint32Schema = z.number().int().min(0).max(MAX_UINT32);
 const nonNegativeSafeIntSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
@@ -355,9 +371,10 @@ const timedWorldModifierSchema: z.ZodType<TimedWorldModifier> = z.union([
   }),
 ]);
 
-function createBoundedDeltaMapSchema<TValue extends z.ZodType>(
+function createBoundedRecordMapSchema<TValue extends z.ZodType>(
   keySchema: z.ZodType<string>,
   valueSchema: TValue,
+  maxEntries: number,
 ): z.ZodType<Readonly<Record<string, z.output<TValue>>>> {
   return z
     .unknown()
@@ -371,7 +388,7 @@ function createBoundedDeltaMapSchema<TValue extends z.ZodType>(
         return;
       }
       const keys = Object.keys(raw);
-      if (keys.length > MAX_DELTA_ENTRIES_PER_MAP) {
+      if (keys.length > maxEntries) {
         ctx.addIssue({ code: 'custom', message: 'Record map exceeds entry limit.' });
         return;
       }
@@ -385,11 +402,207 @@ function createBoundedDeltaMapSchema<TValue extends z.ZodType>(
     .pipe(z.record(keySchema, valueSchema));
 }
 
+function hasUniqueIds<T>(items: readonly T[], readId: (item: T) => string): boolean {
+  const seen = new Set<string>();
+  for (const item of items) {
+    const id = readId(item);
+    if (seen.has(id)) {
+      return false;
+    }
+    seen.add(id);
+  }
+  return true;
+}
+
+const airframeStatusSchema = z.enum(['on_order', 'active', 'stored', 'retired']);
+
+const airframeInstanceSchema: z.ZodType<AirframeInstance> = z
+  .strictObject({
+    airframeId: entityIdSchema,
+    modelId: entityIdSchema,
+    ownerId: entityIdSchema,
+    ownershipType: z.literal('owned'),
+    status: airframeStatusSchema,
+    orderTurn: nonNegativeSafeIntSchema,
+    deliveryTurn: nonNegativeSafeIntSchema,
+    ageTurns: nonNegativeSafeIntSchema,
+    flightHours: nonNegativeFiniteSchema,
+    condition: unitIntervalSchema,
+    cabinTemplateId: entityIdSchema.nullable(),
+  })
+  .refine((item) => item.deliveryTurn >= item.orderTurn, {
+    error: 'Delivery turn must not precede order turn.',
+  });
+
+const cabinClassSchema: z.ZodType<CabinClass> = z.enum([
+  'economy',
+  'premium_economy',
+  'business',
+  'first',
+]);
+
+const seatTypeSchema = z.enum(['standard', 'recliner', 'angle_flat', 'lie_flat', 'suite']);
+
+const cabinAmenitiesSchema: z.ZodType<CabinAmenities> = z.strictObject({
+  wifi: z.boolean(),
+  power: z.boolean(),
+  ife: z.boolean(),
+});
+
+const cabinSectionConfigSchema: z.ZodType<CabinSectionConfig> = z.strictObject({
+  cabin: cabinClassSchema,
+  lengthShare: z.number().gt(0).max(1),
+  abreastLayout: z.string().max(MAX_ABREAST_LAYOUT_LENGTH).regex(ABREAST_LAYOUT_PATTERN),
+  pitchIn: z.number().gt(0),
+  seatType: seatTypeSchema,
+  amenities: cabinAmenitiesSchema,
+});
+
+const cabinTemplateNameSchema = z
+  .string()
+  .min(1)
+  .max(MAX_CABIN_TEMPLATE_NAME_LENGTH)
+  .refine((value) => {
+    const trimmedLength = value.trim().length;
+    return trimmedLength >= 1 && trimmedLength <= MAX_CABIN_TEMPLATE_NAME_LENGTH;
+  });
+
+const cabinTemplateSchema: z.ZodType<CabinTemplate> = z.strictObject({
+  templateId: entityIdSchema,
+  airlineId: entityIdSchema,
+  modelId: entityIdSchema,
+  name: cabinTemplateNameSchema,
+  sections: z
+    .array(cabinSectionConfigSchema)
+    .min(1)
+    .max(4)
+    .refine((sections) => hasUniqueIds(sections, (section) => section.cabin), {
+      error: 'Cabin classes must be unique within a template.',
+    })
+    .refine(
+      (sections) => {
+        let totalShare = 0;
+        for (const section of sections) {
+          totalShare += section.lengthShare;
+        }
+        return totalShare <= 1 + LENGTH_SHARE_SUM_EPSILON;
+      },
+      { error: 'Cabin length shares must not exceed 1.' },
+    ),
+});
+
+const manufacturerBacklogStateSchema: z.ZodType<ManufacturerBacklogState> = z.strictObject({
+  queuedUnits: nonNegativeSafeIntSchema,
+});
+
+const routeFaresObjectSchema = z
+  .strictObject({
+    economy: positiveSafeIntSchema.optional(),
+    premium_economy: positiveSafeIntSchema.optional(),
+    business: positiveSafeIntSchema.optional(),
+    first: positiveSafeIntSchema.optional(),
+  })
+  .transform((parsed): Readonly<Partial<Record<CabinClass, number>>> => {
+    const result: {
+      economy?: number;
+      premium_economy?: number;
+      business?: number;
+      first?: number;
+    } = {};
+    if (parsed.economy !== undefined) {
+      result.economy = parsed.economy;
+    }
+    if (parsed.premium_economy !== undefined) {
+      result.premium_economy = parsed.premium_economy;
+    }
+    if (parsed.business !== undefined) {
+      result.business = parsed.business;
+    }
+    if (parsed.first !== undefined) {
+      result.first = parsed.first;
+    }
+    return result;
+  });
+
+const routeFaresSchema: z.ZodType<Readonly<Partial<Record<CabinClass, number>>>> = z
+  .unknown()
+  .superRefine((raw, ctx) => {
+    if (!isPlainRecord(raw)) {
+      ctx.addIssue({ code: 'custom', message: 'Expected a fares record.' });
+      return;
+    }
+    if (hasForbiddenOwnKey(raw)) {
+      ctx.addIssue({ code: 'custom', message: 'Forbidden key in fares record.' });
+    }
+  })
+  .pipe(routeFaresObjectSchema);
+
+const routeServiceModeSchema = z.enum(['passenger', 'cargo', 'both']);
+
+const routeAssignmentSchema: z.ZodType<RouteAssignment> = z
+  .strictObject({
+    assignmentId: entityIdSchema,
+    airframeId: entityIdSchema,
+    airlineId: entityIdSchema,
+    originAirportId: entityIdSchema,
+    destinationAirportId: entityIdSchema,
+    serviceMode: routeServiceModeSchema,
+    frequencyPerTurn: z.number().gt(0),
+    fares: routeFaresSchema,
+    groundQuality: unitIntervalSchema,
+  })
+  .refine((item) => item.originAirportId !== item.destinationAirportId, {
+    error: 'Origin and destination airports must differ.',
+  });
+
+export const fleetStateSchema: z.ZodType<FleetState> = z.strictObject({
+  nextAirframeSeq: positiveSafeIntSchema,
+  airframes: z
+    .array(airframeInstanceSchema)
+    .max(MAX_FLEET_AIRFRAMES)
+    .refine((items) => hasUniqueIds(items, (item) => item.airframeId), {
+      error: 'Airframe IDs must be unique.',
+    }),
+  cabinTemplates: z
+    .array(cabinTemplateSchema)
+    .max(MAX_CABIN_TEMPLATES)
+    .refine((items) => hasUniqueIds(items, (item) => item.templateId), {
+      error: 'Cabin template IDs must be unique.',
+    }),
+  manufacturerBacklog: createBoundedRecordMapSchema(
+    entityIdSchema,
+    manufacturerBacklogStateSchema,
+    MAX_BACKLOG_MODELS,
+  ),
+  routeAssignments: z
+    .array(routeAssignmentSchema)
+    .max(MAX_ROUTE_ASSIGNMENTS)
+    .refine((items) => hasUniqueIds(items, (item) => item.assignmentId), {
+      error: 'Route assignment IDs must be unique.',
+    }),
+});
+
 export const campaignWorldDeltaSchema: z.ZodType<CampaignWorldDelta> = z.strictObject({
-  regions: createBoundedDeltaMapSchema(entityIdSchema, regionDeltaSchema),
-  airports: createBoundedDeltaMapSchema(entityIdSchema, airportDeltaSchema),
-  bridges: createBoundedDeltaMapSchema(bridgeKeySchema, groundBridgeDeltaSchema),
-  affinities: createBoundedDeltaMapSchema(affinityKeySchema, affinityDeltaSchema),
+  regions: createBoundedRecordMapSchema(
+    entityIdSchema,
+    regionDeltaSchema,
+    MAX_DELTA_ENTRIES_PER_MAP,
+  ),
+  airports: createBoundedRecordMapSchema(
+    entityIdSchema,
+    airportDeltaSchema,
+    MAX_DELTA_ENTRIES_PER_MAP,
+  ),
+  bridges: createBoundedRecordMapSchema(
+    bridgeKeySchema,
+    groundBridgeDeltaSchema,
+    MAX_DELTA_ENTRIES_PER_MAP,
+  ),
+  affinities: createBoundedRecordMapSchema(
+    affinityKeySchema,
+    affinityDeltaSchema,
+    MAX_DELTA_ENTRIES_PER_MAP,
+  ),
   modifiers: z.array(timedWorldModifierSchema).max(MAX_TIMED_MODIFIERS),
 });
 
@@ -400,6 +613,7 @@ export const simulationStateSchema: z.ZodType<SimulationState> = z.strictObject(
   datasetVersion: datasetVersionSchema,
   scenarioId: entityIdSchema,
   worldDelta: campaignWorldDeltaSchema,
+  fleet: fleetStateSchema,
 });
 
 export const saveEnvelopeSchema: z.ZodType<SaveEnvelope> = z.strictObject({

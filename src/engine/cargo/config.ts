@@ -1,0 +1,17 @@
+export const PAYLOAD_RANGE_KNEE_RATIO = 0.75;
+
+export const PAYLOAD_RANGE_MAX_TAPER = 0.65;
+
+export const CARGO_DEMAND_SCALE = 0.35;
+
+export const CARGO_MIN_DISTANCE_KM = 250;
+
+export const CARGO_DISTANCE_REF_KM = 1_500;
+
+export const CARGO_DISTANCE_DECAY_KM = 18_000;
+
+export const CARGO_MIN_DISTANCE_FACTOR = 0.15;
+
+export const CARGO_MAX_DISTANCE_FACTOR = 1.5;
+
+export const CARGO_MIN_WEIGHT_MINUTES = 30;

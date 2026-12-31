@@ -157,7 +157,7 @@ function expectStrictlySorted(keys: readonly string[], label: string): void {
 }
 
 describe('static tabular world dataset on disk', () => {
-  it('stores all 11 files with valid schemas, strict UTF-16 sorting, and expected counts', () => {
+  it('stores all 13 files with valid schemas, strict UTF-16 sorting, and expected counts', () => {
     const dataset = loadDiskDataset();
     expect(dataset.manifest.schemaVersion).toBe(1);
     expect(dataset.manifest.datasetVersion).toBe(DEFAULT_DATASET_VERSION);
@@ -185,6 +185,8 @@ describe('static tabular world dataset on disk', () => {
       worldFiles.bridges,
       worldFiles.affinities,
       worldFiles.timeline,
+      worldFiles.manufacturers,
+      worldFiles.aircraftModels,
     ]) {
       expect(filePath.startsWith('data/')).toBe(false);
     }
@@ -208,6 +210,13 @@ describe('static tabular world dataset on disk', () => {
     expect(dataset.worldSeed.bridges).toHaveLength(30);
     expect(dataset.worldSeed.affinities).toHaveLength(11);
     expect(dataset.worldSeed.timeline).toHaveLength(0);
+    expect(dataset.worldSeed.manufacturers.map((m) => m.id)).toEqual(['airbus', 'boeing', 'comac']);
+    expect(dataset.worldSeed.aircraftModels.map((m) => m.id)).toEqual([
+      'a320neo',
+      'b777f',
+      'b787_9',
+      'c919',
+    ]);
     expect(dataset.scenarioSeed.airlines).toHaveLength(6);
     expect(dataset.scenarioSeed.flightEdges).toHaveLength(112);
     expect(dataset.scenarioSeed.brandMemories).toHaveLength(20);
@@ -274,6 +283,27 @@ describe('static tabular world dataset on disk', () => {
       'value',
     ]);
     expect(timelineTable.rows).toHaveLength(0);
+
+    const manufacturersTable = readRawTable('world/manufacturers.json');
+    expect(manufacturersTable.table).toBe('manufacturers');
+    const manufacturerIdIdx = columnIndex(manufacturersTable, 'id');
+    expectStrictlySorted(
+      manufacturersTable.rows.map((row) => String(row[manufacturerIdIdx])),
+      'manufacturers',
+    );
+
+    const aircraftModelsTable = readRawTable('world/aircraft-models.json');
+    expect(aircraftModelsTable.table).toBe('aircraft_models');
+    const modelIdIdx = columnIndex(aircraftModelsTable, 'id');
+    const modelCertsIdx = columnIndex(aircraftModelsTable, 'certifications');
+    expectStrictlySorted(
+      aircraftModelsTable.rows.map((row) => String(row[modelIdIdx])),
+      'aircraft_models',
+    );
+    for (const row of aircraftModelsTable.rows) {
+      const tokens = String(row[modelCertsIdx]).split('|');
+      expectStrictlySorted(tokens, `certifications:${String(row[modelIdIdx])}`);
+    }
 
     const airlinesTable = readRawTable('scenarios/default/airlines.json');
     expect(airlinesTable.table).toBe('airlines');
@@ -367,6 +397,20 @@ describe('static tabular world dataset on disk', () => {
       }
 
       expect(Object.keys(resolved.airlinesMeta)).toHaveLength(6);
+      expect(Object.keys(resolved.manufacturersById).sort(compareUtf16)).toEqual([
+        'airbus',
+        'boeing',
+        'comac',
+      ]);
+      expect(Object.keys(resolved.aircraftModelsById).sort(compareUtf16)).toEqual([
+        'a320neo',
+        'b777f',
+        'b787_9',
+        'c919',
+      ]);
+      expect(resolved.aircraftModelsById['c919']?.certifications).toEqual(['CAAC']);
+      expect(resolved.aircraftModelsById['b777f']?.role).toBe('freighter');
+      expect(resolved.aircraftModelsById['b787_9']?.aisleCount).toBe(2);
 
       const lon = resolved.demandInput.regions.find((region) => region.id === 'lon');
       const syd = resolved.demandInput.regions.find((region) => region.id === 'syd');

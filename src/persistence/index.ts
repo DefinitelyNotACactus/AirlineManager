@@ -1,9 +1,14 @@
 export {
   CURRENT_SCHEMA_VERSION,
+  MAX_BACKLOG_MODELS,
+  MAX_CABIN_TEMPLATES,
   MAX_DELTA_ENTRIES_PER_MAP,
+  MAX_FLEET_AIRFRAMES,
+  MAX_ROUTE_ASSIGNMENTS,
   MAX_TIMED_MODIFIERS,
   MAX_UINT32,
   campaignWorldDeltaSchema,
+  fleetStateSchema,
   saveEnvelopeSchema,
   simulationStateSchema,
 } from '@/persistence/schema';
