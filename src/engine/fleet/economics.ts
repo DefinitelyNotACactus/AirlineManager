@@ -22,14 +22,17 @@ const AGE_MULTIPLIER_EXPONENT = 1.5;
 const CONDITION_MULTIPLIER_WEIGHT = 0.5;
 const DEPRECIATION_AGE_EXPONENT = 1.35;
 
-function clamp(value: number, min: number, max: number): number {
+function clamp(value: number, min: number, max: number, nanFallback: number = min): number {
   if (Number.isNaN(value)) {
-    return min;
+    return nanFallback;
   }
   return Math.min(max, Math.max(min, value));
 }
 
 function safeLifespanTurns(model: Readonly<AircraftModelSeed>): number {
+  if (model.expectedLifespanTurns === Number.POSITIVE_INFINITY) {
+    return Number.POSITIVE_INFINITY;
+  }
   if (!Number.isFinite(model.expectedLifespanTurns)) {
     return 1;
   }
@@ -47,7 +50,7 @@ function readRecordValue<T>(record: Readonly<Record<string, T>>, key: string): T
 }
 
 export function computeAgingMultiplier(ageRatio: number, condition: number): number {
-  const clampedAgeRatio = clamp(ageRatio, 0, MAX_AGING_RATIO);
+  const clampedAgeRatio = clamp(ageRatio, 0, MAX_AGING_RATIO, MAX_AGING_RATIO);
   const clampedCondition = clamp(condition, 0, 1);
   return (
     1 +
@@ -103,7 +106,7 @@ export function computeAirframeMarketValue(
     case 'stored':
     case 'retired': {
       const lifespanTurns = safeLifespanTurns(model);
-      const ageRatio = clamp(airframe.ageTurns / lifespanTurns, 0, 1);
+      const ageRatio = clamp(airframe.ageTurns / lifespanTurns, 0, 1, 1);
       const ageFactor = Math.pow(1 - ageRatio, DEPRECIATION_AGE_EXPONENT);
       const conditionFactor = 0.5 + 0.5 * clamp(airframe.condition, 0, 1);
       const productionFactor =
@@ -176,18 +179,15 @@ export function summarizeFleetEconomics(
         : undefined;
 
     const marketValue = computeAirframeMarketValue(airframe, model, currentYear);
-    const operatingCost = computeAirframeOperatingCost(
-      airframe,
-      model,
-      turnFlightHours,
-      fuelPricePerKg,
-      statusOverride,
-    );
-
-    totalMarketValue += marketValue;
-    totalFuelCost += operatingCost.fuelCost;
-    totalMaintenanceCost += operatingCost.maintenanceCost;
-    totalOperatingCost += operatingCost.totalCost;
+    const operatingCost = FORBIDDEN_RECORD_KEYS.includes(airframe.airframeId)
+      ? { fuelCost: 0, maintenanceCost: 0, totalCost: 0 }
+      : computeAirframeOperatingCost(
+          airframe,
+          model,
+          turnFlightHours,
+          fuelPricePerKg,
+          statusOverride,
+        );
 
     byAirframe.push({
       airframeId: airframe.airframeId,
@@ -201,6 +201,13 @@ export function summarizeFleetEconomics(
   }
 
   byAirframe.sort((a, b) => compareUtf16(a.airframeId, b.airframeId));
+
+  for (const record of byAirframe) {
+    totalMarketValue += record.marketValue;
+    totalFuelCost += record.fuelCost;
+    totalMaintenanceCost += record.maintenanceCost;
+    totalOperatingCost += record.totalOperatingCost;
+  }
 
   return {
     totalMarketValue,

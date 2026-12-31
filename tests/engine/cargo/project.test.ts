@@ -337,7 +337,7 @@ describe('projectFleetToCargoEdges', () => {
       aircraftModelsById: {
         ...makeWorld().aircraftModelsById,
         bad_life: { ...B777F, id: 'bad_life', expectedLifespanTurns: Number.NaN },
-        bad_speed: { ...B777F, id: 'bad_speed', cruiseSpeedKts: 0 },
+        bad_speed: { ...B777F, id: 'bad_speed', cruiseSpeedKts: 1e-320 },
       },
     });
 
@@ -355,6 +355,7 @@ describe('projectFleetToCargoEdges', () => {
           condition: Number.NaN,
           ageTurns: 0,
         }),
+        makeAirframe({ airframeId: 'af-bad-speed', modelId: 'bad_speed' }),
         makeAirframe({ airframeId: 'af-high-cond', modelId: B777F.id, condition: 2, ageTurns: 0 }),
       ],
       routeAssignments: [
@@ -399,6 +400,7 @@ describe('projectFleetToCargoEdges', () => {
           airframeId: 'af-ok',
           frequencyPerTurn: Number.MAX_VALUE,
         }),
+        makeAssignment({ assignmentId: 'overflow-speed', airframeId: 'af-bad-speed' }),
         makeAssignment({ assignmentId: 'nan-life', airframeId: 'af-nan-life' }),
         makeAssignment({ assignmentId: 'high-cond', airframeId: 'af-high-cond' }),
       ],

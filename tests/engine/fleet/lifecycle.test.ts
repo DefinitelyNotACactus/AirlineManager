@@ -521,8 +521,9 @@ describe('advanceFleetTurn active, stored, retired, and retirement rules', () =>
     expect(result.retiredAirframeIds).toEqual(['af-stored-retire']);
 
     const unknownUpdated = result.fleet.airframes[2];
+    expect(unknownUpdated).toBe(storedNoModel);
     expect(unknownUpdated?.status).toBe('stored');
-    expect(unknownUpdated?.ageTurns).toBe(501);
+    expect(unknownUpdated?.ageTurns).toBe(500);
 
     const recStoredRetired = result.economics.byAirframe.find(
       (r) => r.airframeId === 'af-stored-retire',
@@ -715,5 +716,24 @@ describe('advanceFleetTurn sorting and prototype safety', () => {
     expect(result.deliveredAirframeIds).toEqual(['af-safe', 'constructor']);
     expect(Object.keys(result.fleet.manufacturerBacklog)).toEqual([B787_9.id]);
     expect(result.fleet.manufacturerBacklog[B787_9.id]).toEqual({ queuedUnits: 2 });
+  });
+
+  it('charges zero delivery-turn operating cost when a forbidden airframeId has a valid modelId', () => {
+    const fleet = deepFreezeFleet({
+      ...createEmptyFleetState(),
+      airframes: [
+        makeAirframe({
+          airframeId: 'constructor',
+          modelId: A320NEO.id,
+          status: 'on_order',
+          deliveryTurn: 1,
+        }),
+      ],
+    });
+
+    const result = advanceFleetTurn(fleet, 1, makeContext());
+    expect(result.deliveredAirframeIds).toEqual(['constructor']);
+    expect(result.economics.byAirframe[0]?.totalOperatingCost).toBe(0);
+    expect(result.economics.totalOperatingCost).toBe(0);
   });
 });

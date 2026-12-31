@@ -1,5 +1,6 @@
 import {
   compareUtf16,
+  FORBIDDEN_RECORD_KEYS,
   type AirlineDisplayMeta,
   type AirportNode,
   type CabinClass,
@@ -929,6 +930,19 @@ function mergeCargoIntoCorridor(
   };
 }
 
+function readOwnAirlineMeta(
+  airlinesMeta: Readonly<Record<string, AirlineDisplayMeta>>,
+  airlineId: string,
+): AirlineDisplayMeta | undefined {
+  if (FORBIDDEN_RECORD_KEYS.includes(airlineId)) {
+    return undefined;
+  }
+  if (!Object.prototype.hasOwnProperty.call(airlinesMeta, airlineId)) {
+    return undefined;
+  }
+  return airlinesMeta[airlineId];
+}
+
 function applyCargoSnapshot(
   world: ResolvedWorld,
   flightCargos: readonly FlightCargoSnapshot[],
@@ -946,10 +960,12 @@ function applyCargoSnapshot(
   const orderedCargos = [...flightCargos].sort(compareFlightCargosById);
   const cargoCorridors = new Map<string, CargoCorridorAcc>();
   const airlineIdSet = new Set<string>(baseAirlineIds);
-  let airlinesChanged = false;
-  const airlinesById: Record<string, AirlineDisplayMeta> = { ...baseAirlinesById };
+  let airlinesById: Record<string, AirlineDisplayMeta> | null = null;
 
   for (const cargo of orderedCargos) {
+    if (FORBIDDEN_RECORD_KEYS.includes(cargo.airlineId)) {
+      continue;
+    }
     const originRecord = activeById.get(cargo.originAirportId);
     const destRecord = activeById.get(cargo.destinationAirportId);
     if (originRecord === undefined || destRecord === undefined) {
@@ -972,8 +988,10 @@ function applyCargoSnapshot(
 
     if (!airlineIdSet.has(cargo.airlineId)) {
       airlineIdSet.add(cargo.airlineId);
-      airlinesChanged = true;
-      const meta = world.airlinesMeta[cargo.airlineId];
+      if (airlinesById === null) {
+        airlinesById = { ...baseAirlinesById };
+      }
+      const meta = readOwnAirlineMeta(world.airlinesMeta, cargo.airlineId);
       airlinesById[cargo.airlineId] =
         meta !== undefined
           ? meta
@@ -1043,6 +1061,8 @@ function applyCargoSnapshot(
   );
   const dirtyPairs = new Set<number>();
 
+  const resolvedAirlinesById = airlinesById ?? baseAirlinesById;
+
   for (const acc of sortedCargoCorridors) {
     const fwdCargo = acc.forward !== null ? finalizeCargoMetrics(acc.forward) : null;
     const revCargo = acc.reverse !== null ? finalizeCargoMetrics(acc.reverse) : null;
@@ -1062,7 +1082,7 @@ function applyCargoSnapshot(
       continue;
     }
 
-    const airlineMeta = airlinesById[acc.airlineId];
+    const airlineMeta = readOwnAirlineMeta(resolvedAirlinesById, acc.airlineId);
     const airlineName = airlineMeta !== undefined ? airlineMeta.name : acc.airlineId;
     const created = buildCargoOnlyCorridor(acc, airlineName, fwdCargo, revCargo, corridorCargo);
     const newIndex = routes.length;
@@ -1105,8 +1125,9 @@ function applyCargoSnapshot(
   }
 
   return {
-    airlineIds: airlinesChanged ? Array.from(airlineIdSet).sort(compareUtf16) : baseAirlineIds,
-    airlinesById: airlinesChanged ? airlinesById : baseAirlinesById,
+    airlineIds:
+      airlinesById !== null ? Array.from(airlineIdSet).sort(compareUtf16) : baseAirlineIds,
+    airlinesById: resolvedAirlinesById,
   };
 }
 

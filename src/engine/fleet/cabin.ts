@@ -6,6 +6,7 @@ import {
   MIN_SEAT_WIDTH_BY_CABIN,
   PITCH_SPAN_BY_CABIN,
   SEAT_TYPE_SCORE,
+  TEMPLATE_ID_MAX_LENGTH,
   WIDTH_SPAN_BY_CABIN,
 } from '@/engine/fleet/config';
 import type {
@@ -18,7 +19,6 @@ import type {
 
 const LAYOUT_EPSILON = 1e-9;
 const DEFAULT_STANDARD_PITCH_IN = 30;
-const TEMPLATE_ID_MAX_LENGTH = 64;
 const WIDEBODY_LONG_HAUL_DISTANCE_KM = 3_500;
 const WIDEBODY_LONG_HAUL_BONUS = 0.08;
 
@@ -60,11 +60,46 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+function formatBelowFloor(value: number, floor: number, floorFormatted: string): string {
+  if (!Number.isFinite(value)) {
+    return '0';
+  }
+  const initial = Number.isInteger(value) ? String(value) : value.toFixed(1);
+  if (initial !== floorFormatted && Number(initial) !== floor) {
+    return initial;
+  }
+  for (let decimals = 2; decimals <= 6; decimals += 1) {
+    const candidate = value.toFixed(decimals);
+    if (candidate !== floorFormatted && Number(candidate) !== floor) {
+      return candidate;
+    }
+  }
+  return value.toFixed(6);
+}
+
 function formatPitch(pitchIn: number): string {
   if (!Number.isFinite(pitchIn)) {
     return '0';
   }
   return Number.isInteger(pitchIn) ? String(pitchIn) : pitchIn.toFixed(1);
+}
+
+function formatSeatWidthBelowFloor(widthIn: number, minWidthIn: number): string {
+  if (!Number.isFinite(widthIn)) {
+    return '0.0';
+  }
+  const floorFormatted = minWidthIn.toFixed(1);
+  const initial = widthIn.toFixed(1);
+  if (initial !== floorFormatted) {
+    return initial;
+  }
+  for (let decimals = 2; decimals <= 6; decimals += 1) {
+    const candidate = widthIn.toFixed(decimals);
+    if (Number(candidate) !== minWidthIn) {
+      return candidate;
+    }
+  }
+  return widthIn.toFixed(6);
 }
 
 function partitionSeatsAcrossBlocks(seatsPerRow: number, aisleCount: 0 | 1 | 2): readonly number[] {
@@ -130,6 +165,12 @@ export function calculateCabinLayout(
 
   const usableLengthIn = Math.max(0, model.cabinLengthIn - model.galleyLavLengthIn);
   const usableWidthIn = model.cabinWidthIn - model.aisleCount * model.aisleWidthIn;
+  if (usableWidthIn <= 0) {
+    return {
+      ok: false,
+      message: 'Aircraft fuselage width is insufficient for passenger seating.',
+    };
+  }
   const expectedBlockCount = model.aisleCount + 1;
   const calculatedSections: CalculatedCabinSection[] = [];
   let totalSeats = 0;
@@ -153,14 +194,25 @@ export function calculateCabinLayout(
     }
 
     let seatsPerRow = 0;
+    let layoutValid = true;
     for (const block of blocks) {
+      if (!Number.isSafeInteger(block) || block <= 0) {
+        layoutValid = false;
+        break;
+      }
       seatsPerRow += block;
+    }
+    if (!layoutValid || !Number.isSafeInteger(seatsPerRow) || seatsPerRow <= 0) {
+      return {
+        ok: false,
+        message: `Abreast layout '${section.abreastLayout}' is invalid.`,
+      };
     }
 
     const seatWidthIn = usableWidthIn / seatsPerRow;
     const minWidth = MIN_SEAT_WIDTH_BY_CABIN[section.cabin];
     if (!Number.isFinite(seatWidthIn) || seatWidthIn + LAYOUT_EPSILON < minWidth) {
-      const displayedWidth = Number.isFinite(seatWidthIn) ? seatWidthIn.toFixed(1) : '0.0';
+      const displayedWidth = formatSeatWidthBelowFloor(seatWidthIn, minWidth);
       return {
         ok: false,
         message: `Abreast layout '${section.abreastLayout}' leaves ${displayedWidth}" per seat, below the ${minWidth.toFixed(1)}" minimum for ${cabinLabel}.`,
@@ -173,9 +225,10 @@ export function calculateCabinLayout(
       section.pitchIn <= 0 ||
       section.pitchIn + LAYOUT_EPSILON < minPitch
     ) {
+      const minPitchText = formatPitch(minPitch);
       return {
         ok: false,
-        message: `Seat pitch of ${formatPitch(section.pitchIn)}" is below the ${formatPitch(minPitch)}" minimum for ${cabinLabel}.`,
+        message: `Seat pitch of ${formatBelowFloor(section.pitchIn, minPitch, minPitchText)}" is below the ${minPitchText}" minimum for ${cabinLabel}.`,
       };
     }
 

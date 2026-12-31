@@ -476,7 +476,7 @@ describe('calculateCabinLayout', () => {
     const hugeLayout = `${'9'.repeat(400)}-1`;
     expect(calculateCabinLayout(A320NEO, [makeSection({ abreastLayout: hugeLayout })])).toEqual({
       ok: false,
-      message: `Abreast layout '${hugeLayout}' leaves 0.0" per seat, below the 16.5" minimum for Economy.`,
+      message: `Abreast layout '${hugeLayout}' is invalid.`,
     });
 
     const negativeWidthModel = makeModel({
@@ -488,7 +488,7 @@ describe('calculateCabinLayout', () => {
       calculateCabinLayout(negativeWidthModel, [makeSection({ abreastLayout: '1-1' })]),
     ).toEqual({
       ok: false,
-      message: 'Abreast layout \'1-1\' leaves -4.0" per seat, below the 16.5" minimum for Economy.',
+      message: 'Aircraft fuselage width is insufficient for passenger seating.',
     });
 
     const nearFloorModel = makeModel({
@@ -503,7 +503,20 @@ describe('calculateCabinLayout', () => {
 
     expect(calculateCabinLayout(A320NEO, [makeSection({ pitchIn: 27.99 })])).toEqual({
       ok: false,
-      message: 'Seat pitch of 28.0" is below the 28" minimum for Economy.',
+      message: 'Seat pitch of 27.99" is below the 28" minimum for Economy.',
+    });
+
+    const justBelowWidthModel = makeModel({
+      cabinWidthIn: 18 + 6 * 16.49,
+      aisleCount: 1,
+      aisleWidthIn: 18,
+    });
+    expect(
+      calculateCabinLayout(justBelowWidthModel, [makeSection({ abreastLayout: '3-3' })]),
+    ).toEqual({
+      ok: false,
+      message:
+        'Abreast layout \'3-3\' leaves 16.49" per seat, below the 16.5" minimum for Economy.',
     });
 
     const zeroUsableLength = makeModel({

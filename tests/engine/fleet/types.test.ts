@@ -2,12 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyFleetState, EMPTY_FLEET_STATE } from '@/engine';
 import type {
   AircraftModelSeed,
+  AircraftRole,
   AirframeInstance,
+  AirframeStatus,
+  CabinAmenities,
+  CabinSectionConfig,
   CabinTemplate,
   FleetState,
   ManufacturerBacklogState,
   ManufacturerSeed,
+  OwnershipType,
+  RegulatoryAuthority,
   RouteAssignment,
+  RouteServiceMode,
+  SeatType,
 } from '@/engine';
 
 describe('fleet types and empty-state helpers', () => {
@@ -71,18 +79,33 @@ describe('fleet types and empty-state helpers', () => {
       foundedYear: 1970,
       closedYear: null,
     };
+    const role: AircraftRole = 'passenger';
+    const certifications: readonly RegulatoryAuthority[] = ['EASA', 'FAA'];
+    const seatType: SeatType = 'standard';
+    const amenities: CabinAmenities = { wifi: false, power: false, ife: false };
+    const section: CabinSectionConfig = {
+      cabin: 'economy',
+      lengthShare: 1,
+      abreastLayout: '3-3',
+      pitchIn: 30,
+      seatType,
+      amenities,
+    };
+    const ownershipType: OwnershipType = 'owned';
+    const status: AirframeStatus = 'on_order';
+    const serviceMode: RouteServiceMode = 'both';
     const model: AircraftModelSeed = {
       id: 'a320neo',
       manufacturerId: manufacturer.id,
       family: 'A320neo',
       name: 'Airbus A320neo',
-      role: 'passenger',
+      role,
       launchYear: 2016,
       endOfProductionYear: null,
       cruiseSpeedKts: 447,
       rangeKm: 6300,
       minRunwayFt: 6500,
-      certifications: ['EASA', 'FAA'],
+      certifications,
       cabinLengthIn: 1080,
       cabinWidthIn: 145,
       aisleCount: 1,
@@ -104,23 +127,14 @@ describe('fleet types and empty-state helpers', () => {
       airlineId: 'al1',
       modelId: model.id,
       name: 'Airbus A320neo Standard Economy',
-      sections: [
-        {
-          cabin: 'economy',
-          lengthShare: 1,
-          abreastLayout: '3-3',
-          pitchIn: 30,
-          seatType: 'standard',
-          amenities: { wifi: false, power: false, ife: false },
-        },
-      ],
+      sections: [section],
     };
     const airframe: AirframeInstance = {
       airframeId: 'af-000001',
       modelId: model.id,
       ownerId: 'al1',
-      ownershipType: 'owned',
-      status: 'on_order',
+      ownershipType,
+      status,
       orderTurn: 0,
       deliveryTurn: 6,
       ageTurns: 0,
@@ -135,7 +149,7 @@ describe('fleet types and empty-state helpers', () => {
       airlineId: 'al1',
       originAirportId: 'JFK',
       destinationAirportId: 'LHR',
-      serviceMode: 'both',
+      serviceMode,
       frequencyPerTurn: 30,
       fares: { economy: 450 },
       groundQuality: 0.8,

@@ -2735,5 +2735,64 @@ describe('buildGlobeViewModel', () => {
       expect(corridor.cargoSpilledTons).toBe(6);
       expect(corridor.cargoLoadFactor).toBe(1.0);
     });
+
+    it('skips cargo edges with forbidden airlineIds and preserves metadata for pre-registered cargo-only carriers', () => {
+      const baseWorld = makeFixtureWorld();
+      const world: ResolvedWorld = {
+        ...baseWorld,
+        airlinesMeta: {
+          ...baseWorld.airlinesMeta,
+          'cargo-meta': {
+            id: 'cargo-meta',
+            name: 'Global Freight Express',
+            iataCode: 'GF',
+            colorHex: 0x22c55e,
+          },
+        },
+      };
+      const snapshot = makeFixtureSnapshot();
+      const vm = buildGlobeViewModel(
+        world,
+        snapshot,
+        1,
+        makeCargoSnapshot([
+          {
+            cargoEdgeId: 'c-forbidden',
+            airlineId: '__proto__',
+            originAirportId: 'AAA',
+            destinationAirportId: 'BBB',
+            serviceMode: 'cargo',
+            capacityTons: 50,
+            demandTons: 10,
+            carriedTons: 10,
+            spilledTons: 0,
+            loadFactor: 0.2,
+          },
+          {
+            cargoEdgeId: 'c-preregistered',
+            airlineId: 'cargo-meta',
+            originAirportId: 'AAA',
+            destinationAirportId: 'BBB',
+            serviceMode: 'cargo',
+            capacityTons: 80,
+            demandTons: 40,
+            carriedTons: 40,
+            spilledTons: 0,
+            loadFactor: 0.5,
+          },
+        ]),
+      );
+
+      expect(vm.routesById['__proto__|AAA|BBB']).toBeUndefined();
+      expect(vm.airlineIds).not.toContain('__proto__');
+      expect(vm.airlinesById['cargo-meta']).toEqual({
+        id: 'cargo-meta',
+        name: 'Global Freight Express',
+        iataCode: 'GF',
+        colorHex: 0x22c55e,
+      });
+      const corridor = vm.routesById['cargo-meta|AAA|BBB'];
+      expect(corridor?.airlineName).toBe('Global Freight Express');
+    });
   });
 });

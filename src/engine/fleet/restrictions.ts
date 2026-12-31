@@ -356,7 +356,9 @@ export function validateRouteAssignment(
   if (!Number.isFinite(totalHours) || totalHours > MAX_UTILIZATION_HOURS_PER_TURN) {
     return fail(
       'UTILIZATION_EXCEEDED',
-      `Assigned flight hours (${Number.isFinite(totalHours) ? totalHours.toFixed(1) : 'overflow'} h) exceed the ${String(MAX_UTILIZATION_HOURS_PER_TURN)} h monthly utilization limit for ${airframe.airframeId}.`,
+      Number.isFinite(totalHours)
+        ? `Assigned flight hours (${totalHours.toFixed(1)} h) exceed the ${String(MAX_UTILIZATION_HOURS_PER_TURN)} h monthly utilization limit for ${airframe.airframeId}.`
+        : `Monthly flight hours for this airframe exceed the ${String(MAX_UTILIZATION_HOURS_PER_TURN)} h utilization limit.`,
     );
   }
 

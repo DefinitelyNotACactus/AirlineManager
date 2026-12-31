@@ -8,6 +8,7 @@ import type {
   AircraftModelSeed,
   AirframeInstance,
   FleetState,
+  RouteAssignment,
   RouteServiceMode,
 } from '@/engine/fleet/types';
 import { FORBIDDEN_RECORD_KEYS } from '@/engine/world/types';
@@ -108,6 +109,12 @@ export function computeEffectiveCargoTons(
   return baseTons * (1 - taperFraction * PAYLOAD_RANGE_MAX_TAPER);
 }
 
+function isCargoRouteAssignment(
+  assignment: Readonly<RouteAssignment>,
+): assignment is Readonly<RouteAssignment> & { readonly serviceMode: 'cargo' | 'both' } {
+  return assignment.serviceMode === 'cargo' || assignment.serviceMode === 'both';
+}
+
 export function projectFleetToCargoEdges(
   fleet: Readonly<FleetState>,
   resolvedWorld: Readonly<ResolvedWorld>,
@@ -116,16 +123,13 @@ export function projectFleetToCargoEdges(
   const airportsById = indexAirports(resolvedWorld.demandInput.airports);
 
   const candidates = fleet.routeAssignments
-    .filter((assignment) => assignment.serviceMode === 'cargo' || assignment.serviceMode === 'both')
+    .filter(isCargoRouteAssignment)
     .sort((left, right) => compareUtf16(left.assignmentId, right.assignmentId));
 
   const edges: CargoEdge[] = [];
   const emittedIds = new Set<string>();
 
   for (const assignment of candidates) {
-    if (assignment.serviceMode === 'passenger') {
-      continue;
-    }
     if (!isValidId(assignment.assignmentId) || !isValidId(assignment.airlineId)) {
       continue;
     }

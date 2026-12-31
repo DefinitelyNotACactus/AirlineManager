@@ -644,4 +644,43 @@ describe('resolveCargoTurn behavior', () => {
       loadFactor: 0,
     });
   });
+
+  it('scales extreme edge weights without NaN or Infinity and skips zero-weight allocations', () => {
+    const world = makeWorld({
+      regions: [REG_NYC, REG_LON],
+      airports: [JFK, LHR],
+      bridges: [
+        { regionId: 'reg_nyc', airportId: 'JFK', travelMinutes: 30, transitCost: 10 },
+        { regionId: 'reg_lon', airportId: 'LHR', travelMinutes: 30, transitCost: 10 },
+      ],
+    });
+
+    const maxWeightRes = resolveCargoTurn(world, [
+      makeEdge({ id: 'max-1', cargoCapacityTons: Number.MAX_VALUE, flightMinutes: 420 }),
+      makeEdge({ id: 'max-2', cargoCapacityTons: Number.MAX_VALUE, flightMinutes: 420 }),
+    ]);
+    expect(maxWeightRes.ok).toBe(true);
+    if (!maxWeightRes.ok) {
+      return;
+    }
+    const maxPotential = maxWeightRes.snapshot.diagnostics.totalPotentialTons;
+    expect(maxWeightRes.snapshot.flightCargos[0]?.demandTons).toBeCloseTo(maxPotential / 2, 9);
+    expect(maxWeightRes.snapshot.flightCargos[1]?.demandTons).toBeCloseTo(maxPotential / 2, 9);
+    expect(maxWeightRes.snapshot.diagnostics.totalCarriedTons).toBeCloseTo(maxPotential, 9);
+
+    const underflowRes = resolveCargoTurn(world, [
+      makeEdge({
+        id: 'tiny-1',
+        cargoCapacityTons: Number.MIN_VALUE,
+        flightMinutes: Number.MAX_VALUE,
+      }),
+    ]);
+    expect(underflowRes.ok).toBe(true);
+    if (!underflowRes.ok) {
+      return;
+    }
+    expect(underflowRes.snapshot.flightCargos[0]?.demandTons).toBe(0);
+    expect(underflowRes.snapshot.flightCargos[0]?.carriedTons).toBe(0);
+    expect(underflowRes.snapshot.diagnostics.totalCarriedTons).toBe(0);
+  });
 });

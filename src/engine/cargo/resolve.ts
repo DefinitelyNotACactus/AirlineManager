@@ -282,21 +282,34 @@ export function resolveCargoTurn(
     );
 
     const weights = pair.edges.map((edge) => computeEdgeWeight(edge));
-    let weightSum = 0;
+    let maxWeight = 0;
     for (const weight of weights) {
-      weightSum += weight;
+      if (Number.isFinite(weight) && weight > maxWeight) {
+        maxWeight = weight;
+      }
     }
 
     const allocations: EdgeAllocation[] = [];
-    for (let index = 0; index < pair.edges.length; index += 1) {
-      const edge = pair.edges[index];
-      const weight = weights[index];
-      if (edge === undefined || weight === undefined) {
-        continue;
+    if (maxWeight > 0 && Number.isFinite(maxWeight)) {
+      const scaledWeights = weights.map((weight) =>
+        Number.isFinite(weight) && weight > 0 ? weight / maxWeight : 0,
+      );
+      let scaledSum = 0;
+      for (const scaled of scaledWeights) {
+        scaledSum += scaled;
       }
-      const tons = potentialTons * (weight / weightSum);
-      allocations.push({ edgeId: edge.id, tons });
-      demandByEdgeId.set(edge.id, (demandByEdgeId.get(edge.id) ?? 0) + tons);
+      if (scaledSum > 0 && Number.isFinite(scaledSum)) {
+        for (let index = 0; index < pair.edges.length; index += 1) {
+          const edge = pair.edges[index];
+          const scaled = scaledWeights[index];
+          if (edge === undefined || scaled === undefined) {
+            continue;
+          }
+          const tons = potentialTons * (scaled / scaledSum);
+          allocations.push({ edgeId: edge.id, tons });
+          demandByEdgeId.set(edge.id, (demandByEdgeId.get(edge.id) ?? 0) + tons);
+        }
+      }
     }
 
     evaluatedOdPairs.push({

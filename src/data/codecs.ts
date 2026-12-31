@@ -361,41 +361,14 @@ function parseRegulatoryAuthority(token: string): RegulatoryAuthority | null {
   }
 }
 
-function parseCertifications(raw: string): DataResult<readonly RegulatoryAuthority[]> {
-  if (raw.length === 0) {
-    return {
-      ok: false,
-      message: 'Aircraft model must list at least one regulatory certification.',
-    };
-  }
-  const tokens = raw.split('|');
-  const seen = new Set<RegulatoryAuthority>();
-  const parsed: RegulatoryAuthority[] = [];
-  for (const token of tokens) {
-    const authority = parseRegulatoryAuthority(token);
-    if (authority === null) {
-      return {
-        ok: false,
-        message: 'Aircraft model contains an unsupported regulatory certification.',
-      };
-    }
-    if (seen.has(authority)) {
-      return {
-        ok: false,
-        message: 'Aircraft model contains duplicate regulatory certifications.',
-      };
-    }
-    seen.add(authority);
-    parsed.push(authority);
-  }
-  parsed.sort(compareUtf16);
-  return { ok: true, value: parsed };
+function normalizeZero(value: number): number {
+  return value === 0 ? 0 : value;
 }
 
-function serializeCertifications(
-  certifications: readonly RegulatoryAuthority[],
-): DataResult<string> {
-  if (certifications.length === 0) {
+function normalizeCertifications(
+  tokens: readonly string[],
+): DataResult<readonly RegulatoryAuthority[]> {
+  if (tokens.length === 0) {
     return {
       ok: false,
       message: 'Aircraft model must list at least one regulatory certification.',
@@ -403,7 +376,7 @@ function serializeCertifications(
   }
   const seen = new Set<RegulatoryAuthority>();
   const normalized: RegulatoryAuthority[] = [];
-  for (const token of certifications) {
+  for (const token of tokens) {
     const authority = parseRegulatoryAuthority(token);
     if (authority === null) {
       return {
@@ -421,7 +394,27 @@ function serializeCertifications(
     normalized.push(authority);
   }
   normalized.sort(compareUtf16);
-  return { ok: true, value: normalized.join('|') };
+  return { ok: true, value: normalized };
+}
+
+function parseCertifications(raw: string): DataResult<readonly RegulatoryAuthority[]> {
+  if (raw.length === 0) {
+    return {
+      ok: false,
+      message: 'Aircraft model must list at least one regulatory certification.',
+    };
+  }
+  return normalizeCertifications(raw.split('|'));
+}
+
+function serializeCertifications(
+  certifications: readonly RegulatoryAuthority[],
+): DataResult<string> {
+  const normalized = normalizeCertifications(certifications);
+  if (!normalized.ok) {
+    return normalized;
+  }
+  return { ok: true, value: normalized.value.join('|') };
 }
 
 function validateAircraftModelInvariants(
@@ -1572,27 +1565,27 @@ export function encodeWorldSeed(worldSeed: WorldSeed): DataResult<EncodedWorldFi
       model.family,
       model.name,
       model.role,
-      model.launchYear,
-      model.endOfProductionYear,
-      model.cruiseSpeedKts,
-      model.rangeKm,
-      model.minRunwayFt,
+      normalizeZero(model.launchYear),
+      model.endOfProductionYear === null ? null : normalizeZero(model.endOfProductionYear),
+      normalizeZero(model.cruiseSpeedKts),
+      normalizeZero(model.rangeKm),
+      normalizeZero(model.minRunwayFt),
       certificationsResult.value,
-      model.cabinLengthIn,
-      model.cabinWidthIn,
-      model.aisleCount,
-      model.aisleWidthIn,
-      model.galleyLavLengthIn,
-      model.maxExitLimit,
-      model.bellyCargoTons,
-      model.totalCargoTons,
-      model.listPrice,
-      model.fuelBurnPerHour,
-      model.baseMaintenancePerTurn,
-      model.baseMaintenancePerFlightHour,
-      model.expectedLifespanTurns,
-      model.baseLeadTurns,
-      model.monthlyProductionRate,
+      normalizeZero(model.cabinLengthIn),
+      normalizeZero(model.cabinWidthIn),
+      normalizeZero(model.aisleCount),
+      normalizeZero(model.aisleWidthIn),
+      normalizeZero(model.galleyLavLengthIn),
+      normalizeZero(model.maxExitLimit),
+      normalizeZero(model.bellyCargoTons),
+      normalizeZero(model.totalCargoTons),
+      normalizeZero(model.listPrice),
+      normalizeZero(model.fuelBurnPerHour),
+      normalizeZero(model.baseMaintenancePerTurn),
+      normalizeZero(model.baseMaintenancePerFlightHour),
+      normalizeZero(model.expectedLifespanTurns),
+      normalizeZero(model.baseLeadTurns),
+      normalizeZero(model.monthlyProductionRate),
     ]);
   }
   const aircraftModelsFile = encodeTable('aircraft_models', AIRCRAFT_MODEL_COLUMNS, modelRows);

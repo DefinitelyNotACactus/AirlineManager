@@ -155,14 +155,14 @@ export function placeAircraftOrder(
     };
   }
 
-  if (FORBIDDEN_RECORD_KEYS.includes(model.id)) {
+  if (!ENTITY_ID_PATTERN.test(model.id) || FORBIDDEN_RECORD_KEYS.includes(model.id)) {
     return {
       ok: false,
       message: 'Invalid aircraft model identifier for order.',
     };
   }
 
-  if (!Number.isFinite(request.startYear) || !Number.isFinite(request.startMonthIndex)) {
+  if (!Number.isSafeInteger(request.startYear) || !Number.isSafeInteger(request.startMonthIndex)) {
     return {
       ok: false,
       message: 'Invalid calendar date for aircraft order.',
@@ -170,9 +170,14 @@ export function placeAircraftOrder(
   }
 
   const normalizedTurn = normalizeTurn(request.currentTurn);
-  const currentYear = Math.floor(
-    (request.startYear * 12 + request.startMonthIndex + normalizedTurn) / 12,
-  );
+  const totalMonths = request.startYear * 12 + request.startMonthIndex + normalizedTurn;
+  if (!Number.isSafeInteger(totalMonths)) {
+    return {
+      ok: false,
+      message: 'Invalid calendar date for aircraft order.',
+    };
+  }
+  const currentYear = Math.floor(totalMonths / 12);
 
   if (currentYear < model.launchYear) {
     return {
@@ -211,9 +216,29 @@ export function placeAircraftOrder(
     return templateResult;
   }
 
+  if (!Number.isFinite(model.baseLeadTurns) || model.baseLeadTurns < 0) {
+    return {
+      ok: false,
+      message: `Production lead time for ${model.name} is invalid.`,
+    };
+  }
+
+  if (!Number.isFinite(model.monthlyProductionRate) || model.monthlyProductionRate <= 0) {
+    return {
+      ok: false,
+      message: `Production rate for ${model.name} is invalid.`,
+    };
+  }
+
   const queuedUnits = readQueuedUnits(fleet.manufacturerBacklog, model.id);
   const deliveryTurn =
     normalizedTurn + model.baseLeadTurns + Math.floor(queuedUnits / model.monthlyProductionRate);
+  if (!Number.isSafeInteger(deliveryTurn)) {
+    return {
+      ok: false,
+      message: `Estimated delivery schedule for ${model.name} is invalid.`,
+    };
+  }
 
   const nextBacklog: Readonly<Record<string, ManufacturerBacklogState>> = {
     ...fleet.manufacturerBacklog,

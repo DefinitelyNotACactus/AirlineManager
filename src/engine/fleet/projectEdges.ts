@@ -178,6 +178,9 @@ export function projectFleetToFlightEdges(
 
     const distanceKm = computeDistanceKm(origin, destination);
     const flightMinutes = computeBlockMinutes(distanceKm, model.cruiseSpeedKts);
+    if (!Number.isFinite(flightMinutes) || flightMinutes <= 0) {
+      continue;
+    }
     const reliability = computeReliability(airframe, model);
 
     const cabins: CabinOffer[] = [];

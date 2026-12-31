@@ -695,58 +695,79 @@ describe('validateRouteAssignment ordered checks', () => {
     });
 
     const dataset = loadDiskDataset();
-    const shortAirport = dataset.worldSeed.airports.find(
+    const originAirport = dataset.worldSeed.airports.find((airport) => airport.active);
+    const destAirport = dataset.worldSeed.airports.find(
       (airport) =>
-        airport.maxRunwayFt !== null && airport.maxRunwayFt < A320NEO.minRunwayFt && airport.active,
-    );
-    const longAirport = dataset.worldSeed.airports.find(
-      (airport) =>
-        airport.maxRunwayFt !== null &&
-        airport.maxRunwayFt >= A320NEO.minRunwayFt &&
         airport.active &&
-        airport.id !== shortAirport?.id &&
-        computeDistanceKm(airport, shortAirport ?? airport) <= A320NEO.rangeKm,
+        originAirport !== undefined &&
+        airport.id !== originAirport.id &&
+        computeDistanceKm(airport, originAirport) <= A320NEO.rangeKm,
     );
-    if (shortAirport !== undefined && longAirport !== undefined) {
-      const worldBefore = resolveEffectiveWorld(
-        dataset.worldSeed,
-        dataset.scenarioSeed,
-        createEmptyWorldDelta(),
-        0,
-      );
-      const extendedDelta = {
-        ...createEmptyWorldDelta(),
-        airports: { [shortAirport.id]: { maxRunwayFt: A320NEO.minRunwayFt + 500 } },
-      };
-      const worldAfter = resolveEffectiveWorld(
-        dataset.worldSeed,
-        dataset.scenarioSeed,
-        extendedDelta,
-        0,
-      );
-      const realFleet = makeFleet([makeAirframe()], [makeTemplate(A320NEO)]);
-      const realAssignment = makeAssignment({
-        originAirportId: shortAirport.id,
-        destinationAirportId: longAirport.id,
-        frequencyPerTurn: 1,
-      });
-
-      expect(
-        validateRouteAssignment({
-          fleet: realFleet,
-          assignment: realAssignment,
-          resolvedWorld: worldBefore,
-        }),
-      ).toMatchObject({ ok: false, reasonCode: 'RUNWAY_TOO_SHORT' });
-
-      expect(
-        validateRouteAssignment({
-          fleet: realFleet,
-          assignment: realAssignment,
-          resolvedWorld: worldAfter,
-        }),
-      ).toEqual({ ok: true });
+    expect(originAirport).toBeDefined();
+    expect(destAirport).toBeDefined();
+    if (originAirport === undefined || destAirport === undefined) {
+      return;
     }
+    const worldUnverified = resolveEffectiveWorld(
+      dataset.worldSeed,
+      dataset.scenarioSeed,
+      createEmptyWorldDelta(),
+      0,
+    );
+    const worldBefore = resolveEffectiveWorld(
+      dataset.worldSeed,
+      dataset.scenarioSeed,
+      {
+        ...createEmptyWorldDelta(),
+        airports: {
+          [originAirport.id]: { maxRunwayFt: A320NEO.minRunwayFt - 500 },
+          [destAirport.id]: { maxRunwayFt: A320NEO.minRunwayFt + 500 },
+        },
+      },
+      0,
+    );
+    const worldAfter = resolveEffectiveWorld(
+      dataset.worldSeed,
+      dataset.scenarioSeed,
+      {
+        ...createEmptyWorldDelta(),
+        airports: {
+          [originAirport.id]: { maxRunwayFt: A320NEO.minRunwayFt + 500 },
+          [destAirport.id]: { maxRunwayFt: A320NEO.minRunwayFt + 500 },
+        },
+      },
+      0,
+    );
+    const realFleet = makeFleet([makeAirframe()], [makeTemplate(A320NEO)]);
+    const realAssignment = makeAssignment({
+      originAirportId: originAirport.id,
+      destinationAirportId: destAirport.id,
+      frequencyPerTurn: 1,
+    });
+
+    expect(
+      validateRouteAssignment({
+        fleet: realFleet,
+        assignment: realAssignment,
+        resolvedWorld: worldUnverified,
+      }),
+    ).toMatchObject({ ok: false, reasonCode: 'RUNWAY_UNKNOWN' });
+
+    expect(
+      validateRouteAssignment({
+        fleet: realFleet,
+        assignment: realAssignment,
+        resolvedWorld: worldBefore,
+      }),
+    ).toMatchObject({ ok: false, reasonCode: 'RUNWAY_TOO_SHORT' });
+
+    expect(
+      validateRouteAssignment({
+        fleet: realFleet,
+        assignment: realAssignment,
+        resolvedWorld: worldAfter,
+      }),
+    ).toEqual({ ok: true });
   });
 
   it('check 7: rejects routes exceeding model rangeKm with exact copy', () => {

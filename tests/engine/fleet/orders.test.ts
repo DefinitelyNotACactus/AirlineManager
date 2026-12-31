@@ -154,7 +154,14 @@ describe('placeAircraftOrder validation and era gating', () => {
       expect(result.ok).toBe(false);
     }
 
-    for (const badModelId of ['__proto__', 'constructor', 'prototype']) {
+    for (const badModelId of [
+      '',
+      'bad id',
+      'a'.repeat(65),
+      '__proto__',
+      'constructor',
+      'prototype',
+    ]) {
       const result = placeAircraftOrder(fleet, {
         model: { ...A320NEO, id: badModelId },
         ownerId: 'air_1',
@@ -166,7 +173,7 @@ describe('placeAircraftOrder validation and era gating', () => {
     }
   });
 
-  it('rejects non-finite calendar inputs calmly', () => {
+  it('rejects non-finite, non-integer, and overflowing calendar inputs calmly', () => {
     const fleet = createEmptyFleetState();
 
     expect(
@@ -184,8 +191,82 @@ describe('placeAircraftOrder validation and era gating', () => {
         model: A320NEO,
         ownerId: 'air_1',
         currentTurn: 0,
+        startYear: 2026.5,
+        startMonthIndex: 0,
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      placeAircraftOrder(fleet, {
+        model: A320NEO,
+        ownerId: 'air_1',
+        currentTurn: 0,
         startYear: 2026,
         startMonthIndex: Number.POSITIVE_INFINITY,
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      placeAircraftOrder(fleet, {
+        model: A320NEO,
+        ownerId: 'air_1',
+        currentTurn: 0,
+        startYear: 1e308,
+        startMonthIndex: 0,
+      }).ok,
+    ).toBe(false);
+  });
+
+  it('rejects invalid baseLeadTurns, monthlyProductionRate, and overflowing deliveryTurn calmly', () => {
+    const fleet = createEmptyFleetState();
+
+    expect(
+      placeAircraftOrder(fleet, {
+        model: { ...A320NEO, baseLeadTurns: -1 },
+        ownerId: 'air_1',
+        currentTurn: 0,
+        startYear: 2026,
+        startMonthIndex: 0,
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      placeAircraftOrder(fleet, {
+        model: { ...A320NEO, baseLeadTurns: Number.NaN },
+        ownerId: 'air_1',
+        currentTurn: 0,
+        startYear: 2026,
+        startMonthIndex: 0,
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      placeAircraftOrder(fleet, {
+        model: { ...A320NEO, monthlyProductionRate: 0 },
+        ownerId: 'air_1',
+        currentTurn: 0,
+        startYear: 2026,
+        startMonthIndex: 0,
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      placeAircraftOrder(fleet, {
+        model: { ...A320NEO, monthlyProductionRate: Number.POSITIVE_INFINITY },
+        ownerId: 'air_1',
+        currentTurn: 0,
+        startYear: 2026,
+        startMonthIndex: 0,
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      placeAircraftOrder(fleet, {
+        model: { ...A320NEO, baseLeadTurns: Number.MAX_SAFE_INTEGER },
+        ownerId: 'air_1',
+        currentTurn: 10,
+        startYear: 2026,
+        startMonthIndex: 0,
       }).ok,
     ).toBe(false);
   });

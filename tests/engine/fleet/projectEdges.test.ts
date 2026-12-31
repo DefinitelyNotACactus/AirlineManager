@@ -518,10 +518,35 @@ describe('projectFleetToFlightEdges', () => {
           frequencyPerTurn: Number.MAX_SAFE_INTEGER,
           fares: { economy: 200 },
         }),
+        makeAssignment({
+          assignmentId: '__proto__',
+          airframeId: 'af-ok',
+          fares: { economy: 200 },
+        }),
+        makeAssignment({
+          assignmentId: 'asg-proto-airline',
+          airframeId: 'af-ok',
+          airlineId: 'constructor',
+          fares: { economy: 200 },
+        }),
+        makeAssignment({
+          assignmentId: 'asg-proto-airport',
+          airframeId: 'af-ok',
+          originAirportId: 'prototype',
+          fares: { economy: 200 },
+        }),
       ],
     };
 
-    const edges = projectFleetToFlightEdges(fleet, makeWorld());
+    const protoWorld = makeWorld({
+      demandInput: {
+        regions: [],
+        airports: [JFK, LHR, CLOSED, { ...JFK, id: 'prototype' }],
+        groundBridges: [],
+        flightEdges: [],
+      },
+    });
+    const edges = projectFleetToFlightEdges(fleet, protoWorld);
     expect(edges).toHaveLength(1);
     expect(edges[0]?.id).toBe('asg-dup');
     expect(edges[0]?.cabins[0]?.fare).toBe(250);

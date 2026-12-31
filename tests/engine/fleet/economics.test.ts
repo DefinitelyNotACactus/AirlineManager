@@ -106,7 +106,10 @@ describe('computeAgingMultiplier', () => {
   });
 
   it('guards NaN and infinite values safely', () => {
-    expect(computeAgingMultiplier(Number.NaN, Number.NaN)).toBeCloseTo(1.5, 12);
+    expect(computeAgingMultiplier(Number.NaN, Number.NaN)).toBeCloseTo(
+      1 + 0.6 * Math.pow(1.5, 1.5) + 0.5,
+      12,
+    );
     expect(computeAgingMultiplier(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY)).toBeCloseTo(
       1 + 0.6 * Math.pow(1.5, 1.5),
       12,
@@ -219,6 +222,13 @@ describe('computeAirframeOperatingCost', () => {
       8,
     );
 
+    const infiniteLifespanModel: AircraftModelSeed = {
+      ...A320NEO,
+      expectedLifespanTurns: Number.POSITIVE_INFINITY,
+    };
+    const infiniteLifespanCost = computeAirframeOperatingCost(active, infiniteLifespanModel, 0);
+    expect(infiniteLifespanCost.maintenanceCost).toBeCloseTo(A320NEO.baseMaintenancePerTurn, 8);
+
     const infiniteInputs = computeAirframeOperatingCost(
       active,
       A320NEO,
@@ -313,7 +323,9 @@ describe('computeAirframeMarketValue', () => {
       ageTurns: Number.NaN,
       condition: Number.NaN,
     });
-    expect(computeAirframeMarketValue(nanFields, RETIRED_LINE_MODEL, 2020)).toBe(50_000_000);
+    expect(computeAirframeMarketValue(nanFields, RETIRED_LINE_MODEL, 2020)).toBe(
+      Math.round(SCRAP_FLOOR_RATIO * RETIRED_LINE_MODEL.listPrice),
+    );
   });
 });
 
@@ -480,7 +492,7 @@ describe('summarizeFleetEconomics', () => {
 
     const prototypeIdRec = summary.byAirframe.find((r) => r.airframeId === 'prototype');
     expect(prototypeIdRec?.fuelCost).toBe(0);
-    expect(prototypeIdRec?.maintenanceCost).toBeCloseTo(A320NEO.baseMaintenancePerTurn, 8);
+    expect(prototypeIdRec?.maintenanceCost).toBe(0);
 
     const inheritedRec = summary.byAirframe.find((r) => r.airframeId === 'af-inherit');
     expect(inheritedRec?.fuelCost).toBe(0);

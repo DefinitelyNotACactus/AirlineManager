@@ -211,7 +211,8 @@ export function advanceFleetTurn(
         recordTurnTracking(airframe.airframeId, 'active', turnFlightHours);
 
         const shouldRetire =
-          nextAgeTurns >= model.expectedLifespanTurns ||
+          (Number.isFinite(model.expectedLifespanTurns) &&
+            nextAgeTurns >= Math.max(1, model.expectedLifespanTurns)) ||
           nextCondition <= RETIREMENT_CONDITION_THRESHOLD;
         if (shouldRetire) {
           nextAirframes.push({
@@ -240,6 +241,11 @@ export function advanceFleetTurn(
         break;
       }
       case 'stored': {
+        if (model === undefined) {
+          nextAirframes.push(airframe);
+          recordTurnTracking(airframe.airframeId, 'stored', 0);
+          break;
+        }
         const nextAgeTurns = airframe.ageTurns + 1;
         const nextCondition = clamp(
           airframe.condition - BASE_CONDITION_DECAY_PER_TURN * STORAGE_CONDITION_DECAY_FACTOR,
@@ -248,9 +254,9 @@ export function advanceFleetTurn(
         );
         recordTurnTracking(airframe.airframeId, 'stored', 0);
         const shouldRetire =
-          model !== undefined &&
-          (nextAgeTurns >= model.expectedLifespanTurns ||
-            nextCondition <= RETIREMENT_CONDITION_THRESHOLD);
+          (Number.isFinite(model.expectedLifespanTurns) &&
+            nextAgeTurns >= Math.max(1, model.expectedLifespanTurns)) ||
+          nextCondition <= RETIREMENT_CONDITION_THRESHOLD;
         if (shouldRetire) {
           nextAirframes.push({
             ...airframe,
