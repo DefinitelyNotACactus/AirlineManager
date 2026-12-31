@@ -36,15 +36,15 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T5: Update passenger and cargo edge projection for direction modes, pause status, and blended quality
 
-- **Status:** `in_progress`
+- **Status:** `done`
 - **Scope:** `src/engine/routes/config.ts`, `src/engine/fleet/projectEdges.ts`, `src/engine/cargo/types.ts`, `src/engine/cargo/project.ts`, `src/engine/index.ts`, `tests/engine/fleet/projectEdges.test.ts`, `tests/engine/cargo/project.test.ts`
 - **Covers:** R1, R6, AC1, AC5
 - **Done When:** `ROUTE_RETURN_EDGE_SUFFIX` (`':return'`) and `resolveRouteAssignmentId` are exported from `src/engine/routes/config.ts`; `CargoEdge` adds optional `cargoRatePerTon?: number`; `projectFleetToFlightEdges` and `projectFleetToCargoEdges` skip `'paused'` routes, unrecognized `directionMode`, `assignmentId` ending in `':return'`, non-safe-integer `frequencyPerTurn`, and (for cargo) invalid/null `cargoRatePerTon`, guard `emittedIds` across outbound and return IDs, emit `assignmentId` (`'one_way'`) or `assignmentId` + `${assignmentId}:return` (`'round_trip'`) sorted via `compareUtf16`, populate `CabinOffer.quality` via `blendCabinQuality`, and attach `cargoRatePerTon` on `CargoEdge`; `src/engine/demand/` stays untouched; unit tests pass at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `ROUTE_RETURN_EDGE_SUFFIX` (`':return'`) and `resolveRouteAssignmentId` (`routes/config.ts`), `CargoEdge.cargoRatePerTon?` (`cargo/types.ts`), and updated `fleet/projectEdges.ts` (98.24%/97.75%) and `cargo/project.ts` (98.95%/99%) for `'round_trip'` paired cloned legs, `'paused'` skip, `:return`/direction/integer-freq guards, blended quality, and UTF-16 sorting (`routes/config.ts` 100%/100%). Also fixed a `readonly` assignment in `tests/engine/routes/service.test.ts`. Verifier added adversarial tests (`16/16` passing), 0 blockers, 3 nits.
 
 ## T6: Add distance-referenced, exploit-free cargo price elasticity to `resolveCargoTurn`
 
-- **Status:** `pending`
+- **Status:** `in_progress`
 - **Scope:** `src/engine/cargo/config.ts`, `src/engine/cargo/resolve.ts`, `src/engine/index.ts`, `tests/engine/cargo/resolve.test.ts`
 - **Covers:** R1, R6, AC1, AC5
 - **Done When:** `CARGO_REFERENCE_RATE_BASE` (`400`), `CARGO_REFERENCE_RATE_PER_KM` (`0.45`), `CARGO_PRICE_ELASTICITY` (`1.8`), and `CARGO_MAX_DISCOUNT_BOOST` (`1.35`) are exported; `resolveCargoTurn` validates optional `edge.cargoRatePerTon` (`> 0` finite), remains bit-for-bit identical when omitted on all candidate edges, and applies the normalized base-weight-averaged `marketPriceFactor` and squared-price-factor `shareWeight_i = normBase_i * f_i * f_i` (clamping `Math.min(CARGO_MAX_DISCOUNT_BOOST, ...)` before the finite guard so ultra-low positive rates clamp to `1.35`); unit tests verify monopoly overpricing revenue decay, multi-edge cheap-decoy exploit immunity (`allocatedTons_k <= basePotentialTons * f_k`), competitive undercutting, extreme ultra-low/ultra-high rates, exact OD conservation (`1e-9`), and permutation invariance at `>= 90%` per-file coverage with `pnpm run verify:fast` green.

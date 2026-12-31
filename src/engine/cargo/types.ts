@@ -10,6 +10,7 @@ export interface CargoEdge {
   readonly frequencyPerTurn: number;
   readonly flightMinutes: number;
   readonly reliability: number;
+  readonly cargoRatePerTon?: number;
 }
 
 export interface FlightCargoSnapshot {

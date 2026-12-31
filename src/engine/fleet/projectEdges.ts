@@ -9,7 +9,10 @@ import type {
   CabinSectionConfig,
   CabinTemplate,
   FleetState,
+  OnboardServiceProfile,
 } from '@/engine/fleet/types';
+import { ROUTE_RETURN_EDGE_SUFFIX } from '@/engine/routes/config';
+import { blendCabinQuality, computeOnboardServiceScore } from '@/engine/routes/service';
 import { FORBIDDEN_RECORD_KEYS } from '@/engine/world/types';
 import type { ResolvedWorld } from '@/engine/world/types';
 
@@ -42,6 +45,20 @@ function readCabinFare(
     return undefined;
   }
   return fares[cabin];
+}
+
+function readCabinServiceProfile(
+  serviceByCabin: Readonly<Partial<Record<CabinClass, OnboardServiceProfile>>>,
+  cabin: CabinClass,
+): OnboardServiceProfile | undefined {
+  if (!Object.prototype.hasOwnProperty.call(serviceByCabin, cabin)) {
+    return undefined;
+  }
+  return serviceByCabin[cabin];
+}
+
+function isSupportedDirectionMode(value: unknown): value is 'one_way' | 'round_trip' {
+  return value === 'one_way' || value === 'round_trip';
 }
 
 function isPositiveSafeInteger(value: unknown): value is number {
@@ -113,13 +130,25 @@ export function projectFleetToFlightEdges(
   const emittedIds = new Set<string>();
 
   for (const assignment of candidates) {
+    if (assignment.status !== 'active') {
+      continue;
+    }
+    if (!isSupportedDirectionMode(assignment.directionMode)) {
+      continue;
+    }
     if (!isValidId(assignment.assignmentId) || !isValidId(assignment.airlineId)) {
       continue;
     }
-    if (emittedIds.has(assignment.assignmentId)) {
+    if (assignment.assignmentId.endsWith(ROUTE_RETURN_EDGE_SUFFIX)) {
       continue;
     }
-    if (!Number.isFinite(assignment.frequencyPerTurn) || assignment.frequencyPerTurn <= 0) {
+    const outboundId = assignment.assignmentId;
+    const isRoundTrip = assignment.directionMode === 'round_trip';
+    const returnId = isRoundTrip ? `${outboundId}${ROUTE_RETURN_EDGE_SUFFIX}` : null;
+    if (emittedIds.has(outboundId) || (returnId !== null && emittedIds.has(returnId))) {
+      continue;
+    }
+    if (!isPositiveSafeInteger(assignment.frequencyPerTurn)) {
       continue;
     }
     if (
@@ -198,7 +227,7 @@ export function projectFleetToFlightEdges(
         cabinsValid = false;
         break;
       }
-      const quality = computeCabinQuality({
+      const hardwareQuality = computeCabinQuality({
         cabin: section.cabin,
         seatWidthIn: section.seatWidthIn,
         pitchIn: sectionConfig.pitchIn,
@@ -209,6 +238,9 @@ export function projectFleetToFlightEdges(
         expectedLifespanTurns: model.expectedLifespanTurns,
         distanceKm,
       });
+      const profile = readCabinServiceProfile(assignment.serviceByCabin, section.cabin);
+      const serviceScore = computeOnboardServiceScore(section.cabin, flightMinutes, profile);
+      const quality = blendCabinQuality(hardwareQuality, serviceScore, flightMinutes);
       cabins.push({
         cabin: section.cabin,
         seatsOffered,
@@ -223,9 +255,9 @@ export function projectFleetToFlightEdges(
 
     cabins.sort((left, right) => CABIN_RANK[left.cabin] - CABIN_RANK[right.cabin]);
 
-    emittedIds.add(assignment.assignmentId);
+    emittedIds.add(outboundId);
     edges.push({
-      id: assignment.assignmentId,
+      id: outboundId,
       airlineId: assignment.airlineId,
       originAirportId: assignment.originAirportId,
       destinationAirportId: assignment.destinationAirportId,
@@ -235,7 +267,23 @@ export function projectFleetToFlightEdges(
       groundQuality: assignment.groundQuality,
       cabins,
     });
+
+    if (returnId !== null) {
+      emittedIds.add(returnId);
+      edges.push({
+        id: returnId,
+        airlineId: assignment.airlineId,
+        originAirportId: assignment.destinationAirportId,
+        destinationAirportId: assignment.originAirportId,
+        frequencyPerTurn: assignment.frequencyPerTurn,
+        flightMinutes,
+        reliability,
+        groundQuality: assignment.groundQuality,
+        cabins: cabins.map((cabinOffer) => ({ ...cabinOffer })),
+      });
+    }
   }
 
+  edges.sort((left, right) => compareUtf16(left.id, right.id));
   return edges;
 }

@@ -5,6 +5,14 @@ import type { HaulBucket } from '@/engine/routes/types';
 
 export const MAX_AIRFRAME_UTILIZATION_MINUTES = MAX_UTILIZATION_HOURS_PER_TURN * 60;
 
+export const ROUTE_RETURN_EDGE_SUFFIX = ':return';
+
+export function resolveRouteAssignmentId(edgeId: string): string {
+  return edgeId.endsWith(ROUTE_RETURN_EDGE_SUFFIX)
+    ? edgeId.slice(0, -ROUTE_RETURN_EDGE_SUFFIX.length)
+    : edgeId;
+}
+
 export const ONBOARD_SERVICE_ITEMS: readonly OnboardServiceItem[] = Object.freeze([
   'light_snack',
   'hot_meal',

@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  blendCabinQuality,
   buildDefaultCabinTemplate,
   CABIN_RANK,
   calculateCabinLayout,
   computeBlockMinutes,
   computeCabinQuality,
   computeDistanceKm,
+  computeOnboardServiceScore,
   createEmptyFleetState,
   projectFleetToFlightEdges,
   resolveDemandTurn,
+  resolveRouteAssignmentId,
+  ROUTE_RETURN_EDGE_SUFFIX,
 } from '@/engine';
 import type {
   AircraftModelSeed,
@@ -16,8 +20,10 @@ import type {
   AirportNode,
   CabinTemplate,
   FleetState,
+  OnboardServiceProfile,
   ResolvedWorld,
   RouteAssignment,
+  RouteDirectionMode,
 } from '@/engine';
 import { resolveDiskWorld } from '@tests/helpers/loadDiskDataset';
 
@@ -237,14 +243,37 @@ function makeAssignment(overrides: Partial<RouteAssignment> = {}): RouteAssignme
   };
 }
 
+const FULL_SERVICE_PROFILE: OnboardServiceProfile = {
+  light_snack: 'free',
+  hot_meal: 'free',
+  non_alcoholic_beverages: 'free',
+  alcoholic_beverages: 'free',
+  headphones: 'free',
+  blanket_and_pillow: 'free',
+  amenity_kit: 'free',
+};
+
+describe('ROUTE_RETURN_EDGE_SUFFIX and resolveRouteAssignmentId', () => {
+  it('strips only a trailing :return suffix from edge IDs', () => {
+    expect(ROUTE_RETURN_EDGE_SUFFIX).toBe(':return');
+    expect(resolveRouteAssignmentId('rt-000001')).toBe('rt-000001');
+    expect(resolveRouteAssignmentId('rt-000001:return')).toBe('rt-000001');
+    expect(resolveRouteAssignmentId('rt-000001:return:return')).toBe('rt-000001:return');
+    expect(resolveRouteAssignmentId('rt:return-1')).toBe('rt:return-1');
+    expect(resolveRouteAssignmentId(':return')).toBe('');
+    expect(resolveRouteAssignmentId('')).toBe('');
+  });
+});
+
 describe('projectFleetToFlightEdges', () => {
-  it('projects passenger and both modes, skips cargo, sorts cabins by CABIN_RANK, and wires hardware quality', () => {
+  it('projects round_trip pairs, skips cargo, sorts cabins by CABIN_RANK, and blends quality', () => {
     const template = makeMultiCabinTemplate();
     const layoutResult = calculateCabinLayout(B787_9, template.sections);
     if (!layoutResult.ok) {
       throw new Error(layoutResult.message);
     }
     const distanceKm = computeDistanceKm(JFK, LHR);
+    const expectedFlightMinutes = computeBlockMinutes(distanceKm, B787_9.cruiseSpeedKts);
     const fleet: FleetState = {
       ...createEmptyFleetState(),
       airframes: [makeAirframe()],
@@ -252,16 +281,40 @@ describe('projectFleetToFlightEdges', () => {
       routeAssignments: [
         makeAssignment({ assignmentId: 'asg-cargo', serviceMode: 'cargo', fares: {} }),
         makeAssignment({ assignmentId: 'asg-b', serviceMode: 'passenger' }),
-        makeAssignment({ assignmentId: 'asg-A', serviceMode: 'both' }),
+        makeAssignment({
+          assignmentId: 'asg-A',
+          serviceMode: 'both',
+          serviceByCabin: { first: FULL_SERVICE_PROFILE },
+        }),
       ],
     };
 
     const edges = projectFleetToFlightEdges(fleet, makeWorld());
-    expect(edges.map((edge) => edge.id)).toEqual(['asg-A', 'asg-b']);
+    expect(edges.map((edge) => edge.id)).toEqual([
+      'asg-A',
+      'asg-A:return',
+      'asg-b',
+      'asg-b:return',
+    ]);
 
     const edge = edges[0];
+    const returnEdge = edges[1];
     expect(edge).toBeDefined();
-    expect(edge?.flightMinutes).toBe(computeBlockMinutes(distanceKm, B787_9.cruiseSpeedKts));
+    expect(returnEdge).toBeDefined();
+    expect(edge?.originAirportId).toBe('JFK');
+    expect(edge?.destinationAirportId).toBe('LHR');
+    expect(returnEdge?.originAirportId).toBe('LHR');
+    expect(returnEdge?.destinationAirportId).toBe('JFK');
+    expect(returnEdge?.airlineId).toBe(edge?.airlineId);
+    expect(returnEdge?.frequencyPerTurn).toBe(edge?.frequencyPerTurn);
+    expect(returnEdge?.flightMinutes).toBe(edge?.flightMinutes);
+    expect(returnEdge?.reliability).toBe(edge?.reliability);
+    expect(returnEdge?.groundQuality).toBe(edge?.groundQuality);
+    expect(returnEdge?.cabins).not.toBe(edge?.cabins);
+    expect(returnEdge?.cabins[0]).not.toBe(edge?.cabins[0]);
+    expect(returnEdge?.cabins).toEqual(edge?.cabins);
+
+    expect(edge?.flightMinutes).toBe(expectedFlightMinutes);
     expect(edge?.reliability).toBeCloseTo(
       0.65 + 0.34 * 0.9 - 0.1 * (12 / B787_9.expectedLifespanTurns),
       10,
@@ -278,25 +331,134 @@ describe('projectFleetToFlightEdges', () => {
     const firstSection = layoutResult.layout.sections.find((s) => s.cabin === 'first');
     const firstConfig = template.sections.find((s) => s.cabin === 'first');
     const projectedFirst = edge?.cabins.find((c) => c.cabin === 'first');
-    if (firstSection === undefined || firstConfig === undefined || projectedFirst === undefined) {
-      throw new Error('Expected first cabin');
+    const econSection = layoutResult.layout.sections.find((s) => s.cabin === 'economy');
+    const econConfig = template.sections.find((s) => s.cabin === 'economy');
+    const projectedEcon = edge?.cabins.find((c) => c.cabin === 'economy');
+    if (
+      firstSection === undefined ||
+      firstConfig === undefined ||
+      projectedFirst === undefined ||
+      econSection === undefined ||
+      econConfig === undefined ||
+      projectedEcon === undefined
+    ) {
+      throw new Error('Expected first and economy cabins');
     }
     expect(projectedFirst.seatsOffered).toBe(Math.max(1, Math.round(firstSection.seats * 10)));
     expect(projectedFirst.fare).toBe(6000);
+    const firstHardware = computeCabinQuality({
+      cabin: 'first',
+      seatWidthIn: firstSection.seatWidthIn,
+      pitchIn: firstConfig.pitchIn,
+      seatType: firstConfig.seatType,
+      amenities: firstConfig.amenities,
+      aisleCount: B787_9.aisleCount,
+      ageTurns: 12,
+      expectedLifespanTurns: B787_9.expectedLifespanTurns,
+      distanceKm,
+    });
+    const firstServiceScore = computeOnboardServiceScore(
+      'first',
+      expectedFlightMinutes,
+      FULL_SERVICE_PROFILE,
+    );
+    expect(firstServiceScore).toBeCloseTo(1, 12);
     expect(projectedFirst.quality).toBeCloseTo(
-      computeCabinQuality({
-        cabin: 'first',
-        seatWidthIn: firstSection.seatWidthIn,
-        pitchIn: firstConfig.pitchIn,
-        seatType: firstConfig.seatType,
-        amenities: firstConfig.amenities,
-        aisleCount: B787_9.aisleCount,
-        ageTurns: 12,
-        expectedLifespanTurns: B787_9.expectedLifespanTurns,
-        distanceKm,
-      }),
+      blendCabinQuality(firstHardware, firstServiceScore, expectedFlightMinutes),
       12,
     );
+
+    const econHardware = computeCabinQuality({
+      cabin: 'economy',
+      seatWidthIn: econSection.seatWidthIn,
+      pitchIn: econConfig.pitchIn,
+      seatType: econConfig.seatType,
+      amenities: econConfig.amenities,
+      aisleCount: B787_9.aisleCount,
+      ageTurns: 12,
+      expectedLifespanTurns: B787_9.expectedLifespanTurns,
+      distanceKm,
+    });
+    expect(projectedEcon.quality).toBeCloseTo(
+      blendCabinQuality(econHardware, 0, expectedFlightMinutes),
+      12,
+    );
+  });
+
+  it('projects one_way routes as a single edge and sorts prefix/suffix IDs in UTF-16 order', () => {
+    const defaultTpl = buildDefaultCabinTemplate('air_1', A320NEO);
+    if (defaultTpl === null) {
+      throw new Error('Expected template');
+    }
+    const inheritedService = Object.create({ economy: FULL_SERVICE_PROFILE }) as Partial<
+      Record<'economy', OnboardServiceProfile>
+    >;
+    const fleet: FleetState = {
+      ...createEmptyFleetState(),
+      airframes: [
+        makeAirframe({
+          airframeId: 'af-1',
+          modelId: A320NEO.id,
+          cabinTemplateId: defaultTpl.templateId,
+        }),
+      ],
+      cabinTemplates: [defaultTpl],
+      routeAssignments: [
+        makeAssignment({
+          assignmentId: 'a',
+          airframeId: 'af-1',
+          directionMode: 'round_trip',
+          fares: { economy: 250 },
+          serviceByCabin: inheritedService,
+        }),
+        makeAssignment({
+          assignmentId: 'a:1',
+          airframeId: 'af-1',
+          directionMode: 'one_way',
+          fares: { economy: 250 },
+        }),
+        makeAssignment({
+          assignmentId: 'a:z',
+          airframeId: 'af-1',
+          directionMode: 'one_way',
+          fares: { economy: 250 },
+        }),
+        makeAssignment({
+          assignmentId: 'paused-rt',
+          airframeId: 'af-1',
+          status: 'paused',
+          directionMode: 'round_trip',
+          fares: { economy: 250 },
+        }),
+        makeAssignment({
+          assignmentId: 'bad-dir',
+          airframeId: 'af-1',
+          directionMode: 'multi_leg' as unknown as RouteDirectionMode,
+          fares: { economy: 250 },
+        }),
+        makeAssignment({
+          assignmentId: 'bad-suffix:return',
+          airframeId: 'af-1',
+          directionMode: 'one_way',
+          fares: { economy: 250 },
+        }),
+        makeAssignment({
+          assignmentId: 'frac-freq',
+          airframeId: 'af-1',
+          directionMode: 'one_way',
+          frequencyPerTurn: 2.5,
+          fares: { economy: 250 },
+        }),
+      ],
+    };
+
+    const edges = projectFleetToFlightEdges(fleet, makeWorld());
+    expect(edges.map((edge) => edge.id)).toEqual(['a', 'a:1', 'a:return', 'a:z']);
+    expect(edges[1]?.originAirportId).toBe('JFK');
+    expect(edges[1]?.destinationAirportId).toBe('LHR');
+    expect(edges[2]?.originAirportId).toBe('LHR');
+    expect(edges[2]?.destinationAirportId).toBe('JFK');
+    expect(edges[0]?.cabins[0]?.quality).toBe(edges[1]?.cabins[0]?.quality);
   });
 
   it('clamps reliability to [0.5, 0.99] and handles non-finite condition/lifespan', () => {
@@ -552,9 +714,9 @@ describe('projectFleetToFlightEdges', () => {
       },
     });
     const edges = projectFleetToFlightEdges(fleet, protoWorld);
-    expect(edges).toHaveLength(1);
-    expect(edges[0]?.id).toBe('asg-dup');
+    expect(edges.map((edge) => edge.id)).toEqual(['asg-dup', 'asg-dup:return']);
     expect(edges[0]?.cabins[0]?.fare).toBe(250);
+    expect(edges[1]?.cabins[0]?.fare).toBe(250);
   });
 
   it('integrates projected FlightEdge[] directly into resolveDemandTurn with real disk world data', () => {
@@ -611,7 +773,7 @@ describe('projectFleetToFlightEdges', () => {
     };
 
     const flightEdges = projectFleetToFlightEdges(fleet, world);
-    expect(flightEdges).toHaveLength(1);
+    expect(flightEdges.map((edge) => edge.id)).toEqual(['asg-live-1', 'asg-live-1:return']);
 
     const demandResult = resolveDemandTurn({
       ...world.demandInput,
@@ -622,6 +784,233 @@ describe('projectFleetToFlightEdges', () => {
       expect(demandResult.snapshot.flightCabins.some((c) => c.flightEdgeId === 'asg-live-1')).toBe(
         true,
       );
+      expect(
+        demandResult.snapshot.flightCabins.some((c) => c.flightEdgeId === 'asg-live-1:return'),
+      ).toBe(true);
     }
+  });
+
+  it('uses block flightMinutes rather than cruise minutes when classifying haul bucket for quality blending', () => {
+    const eq: AirportNode = {
+      id: 'EQA',
+      lat: 0,
+      lon: 0,
+      active: true,
+      minConnectionMinutes: 45,
+      transferFrictionMinutes: 10,
+    };
+    const mid: AirportNode = {
+      id: 'MID',
+      lat: 12.4,
+      lon: 0,
+      active: true,
+      minConnectionMinutes: 45,
+      transferFrictionMinutes: 10,
+    };
+    const distanceKm = computeDistanceKm(eq, mid);
+    const cruiseMinutes = Math.round((distanceKm / (A320NEO.cruiseSpeedKts * 1.852)) * 60);
+    const flightMinutes = computeBlockMinutes(distanceKm, A320NEO.cruiseSpeedKts);
+    expect(cruiseMinutes).toBeLessThan(120);
+    expect(flightMinutes).toBeGreaterThanOrEqual(120);
+    expect(flightMinutes).toBeLessThan(360);
+
+    const template = buildDefaultCabinTemplate('air_1', A320NEO);
+    if (template === null) {
+      throw new Error('Expected default template');
+    }
+    const layoutResult = calculateCabinLayout(A320NEO, template.sections);
+    if (!layoutResult.ok) {
+      throw new Error(layoutResult.message);
+    }
+    const econSection = layoutResult.layout.sections.find((s) => s.cabin === 'economy');
+    const econConfig = template.sections.find((s) => s.cabin === 'economy');
+    if (econSection === undefined || econConfig === undefined) {
+      throw new Error('Expected economy section');
+    }
+
+    const fleet: FleetState = {
+      ...createEmptyFleetState(),
+      airframes: [
+        makeAirframe({
+          airframeId: 'af-haul',
+          modelId: A320NEO.id,
+          cabinTemplateId: template.templateId,
+        }),
+      ],
+      cabinTemplates: [template],
+      routeAssignments: [
+        makeAssignment({
+          assignmentId: 'rt-haul',
+          airframeId: 'af-haul',
+          originAirportId: 'EQA',
+          destinationAirportId: 'MID',
+          directionMode: 'one_way',
+          serviceMode: 'passenger',
+          fares: { economy: 200 },
+          serviceByCabin: { economy: FULL_SERVICE_PROFILE },
+        }),
+      ],
+    };
+    const world = makeWorld({
+      demandInput: {
+        regions: [],
+        airports: [eq, mid],
+        groundBridges: [],
+        flightEdges: [],
+      },
+    });
+
+    const edges = projectFleetToFlightEdges(fleet, world);
+    expect(edges).toHaveLength(1);
+    const hardwareQuality = computeCabinQuality({
+      cabin: 'economy',
+      seatWidthIn: econSection.seatWidthIn,
+      pitchIn: econConfig.pitchIn,
+      seatType: econConfig.seatType,
+      amenities: econConfig.amenities,
+      aisleCount: A320NEO.aisleCount,
+      ageTurns: 12,
+      expectedLifespanTurns: A320NEO.expectedLifespanTurns,
+      distanceKm,
+    });
+    const expectedQuality = blendCabinQuality(
+      hardwareQuality,
+      computeOnboardServiceScore('economy', flightMinutes, FULL_SERVICE_PROFILE),
+      flightMinutes,
+    );
+    const wrongCruiseQuality = blendCabinQuality(
+      hardwareQuality,
+      computeOnboardServiceScore('economy', cruiseMinutes, FULL_SERVICE_PROFILE),
+      cruiseMinutes,
+    );
+    expect(edges[0]?.flightMinutes).toBe(flightMinutes);
+    expect(edges[0]?.cabins[0]?.quality).toBeCloseTo(expectedQuality, 12);
+    expect(edges[0]?.cabins[0]?.quality).not.toBeCloseTo(wrongCruiseQuality, 4);
+  });
+
+  it('guards :return collisions, duplicate direction modes, paused-before-active, and unsafe frequencies', () => {
+    const template = buildDefaultCabinTemplate('air_1', A320NEO);
+    if (template === null) {
+      throw new Error('Expected default template');
+    }
+    const extraAirport: AirportNode = {
+      id: 'CDG',
+      lat: 49.0097,
+      lon: 2.5479,
+      active: true,
+      minConnectionMinutes: 60,
+      transferFrictionMinutes: 15,
+    };
+    const world = makeWorld({
+      demandInput: {
+        regions: [],
+        airports: [JFK, LHR, extraAirport],
+        groundBridges: [],
+        flightEdges: [],
+      },
+    });
+    const fleet: FleetState = {
+      ...createEmptyFleetState(),
+      airframes: [
+        makeAirframe({
+          airframeId: 'af-1',
+          modelId: A320NEO.id,
+          cabinTemplateId: template.templateId,
+        }),
+      ],
+      cabinTemplates: [template],
+      routeAssignments: [
+        makeAssignment({
+          assignmentId: ':return',
+          airframeId: 'af-1',
+          directionMode: 'one_way',
+          fares: { economy: 200 },
+        }),
+        makeAssignment({
+          assignmentId: 'rt-1:return:return',
+          airframeId: 'af-1',
+          directionMode: 'round_trip',
+          fares: { economy: 200 },
+        }),
+        makeAssignment({
+          assignmentId: 'rt-1',
+          airframeId: 'af-1',
+          originAirportId: 'JFK',
+          destinationAirportId: 'LHR',
+          directionMode: 'round_trip',
+          fares: { economy: 300 },
+        }),
+        makeAssignment({
+          assignmentId: 'rt-1:return',
+          airframeId: 'af-1',
+          originAirportId: 'JFK',
+          destinationAirportId: 'CDG',
+          directionMode: 'one_way',
+          fares: { economy: 999 },
+        }),
+        makeAssignment({
+          assignmentId: 'dup-dir',
+          airframeId: 'af-1',
+          originAirportId: 'JFK',
+          destinationAirportId: 'LHR',
+          directionMode: 'one_way',
+          fares: { economy: 210 },
+        }),
+        makeAssignment({
+          assignmentId: 'dup-dir',
+          airframeId: 'af-1',
+          originAirportId: 'JFK',
+          destinationAirportId: 'CDG',
+          directionMode: 'round_trip',
+          fares: { economy: 500 },
+        }),
+        makeAssignment({
+          assignmentId: 'dup-paused',
+          airframeId: 'af-1',
+          status: 'paused',
+          directionMode: 'round_trip',
+          fares: { economy: 100 },
+        }),
+        makeAssignment({
+          assignmentId: 'dup-paused',
+          airframeId: 'af-1',
+          status: 'active',
+          directionMode: 'one_way',
+          fares: { economy: 220 },
+        }),
+        makeAssignment({
+          assignmentId: 'neg-freq',
+          airframeId: 'af-1',
+          frequencyPerTurn: -1,
+          fares: { economy: 200 },
+        }),
+        makeAssignment({
+          assignmentId: 'nan-freq',
+          airframeId: 'af-1',
+          frequencyPerTurn: Number.NaN,
+          fares: { economy: 200 },
+        }),
+        makeAssignment({
+          assignmentId: 'inf-freq',
+          airframeId: 'af-1',
+          frequencyPerTurn: Number.POSITIVE_INFINITY,
+          fares: { economy: 200 },
+        }),
+        makeAssignment({
+          assignmentId: 'unsafe-freq',
+          airframeId: 'af-1',
+          frequencyPerTurn: Number.MAX_SAFE_INTEGER + 1,
+          fares: { economy: 200 },
+        }),
+      ],
+    };
+
+    const edges = projectFleetToFlightEdges(fleet, world);
+    expect(edges.map((edge) => edge.id)).toEqual(['dup-dir', 'dup-paused', 'rt-1', 'rt-1:return']);
+    expect(edges.find((e) => e.id === 'rt-1:return')?.originAirportId).toBe('LHR');
+    expect(edges.find((e) => e.id === 'rt-1:return')?.destinationAirportId).toBe('JFK');
+    expect(edges.find((e) => e.id === 'rt-1:return')?.cabins[0]?.fare).toBe(300);
+    expect(edges.find((e) => e.id === 'dup-dir')?.cabins[0]?.fare).toBe(210);
+    expect(edges.find((e) => e.id === 'dup-paused')?.cabins[0]?.fare).toBe(220);
   });
 });

@@ -212,7 +212,7 @@ describe('normalizeOnboardServiceProfile', () => {
       light_snack: 'free',
     });
 
-    const nullProto: Partial<OnboardServiceProfile> = {
+    const nullProto: Partial<Record<OnboardServiceItem, 'free' | 'unavailable'>> = {
       headphones: 'free',
     };
     Object.setPrototypeOf(nullProto, null);
