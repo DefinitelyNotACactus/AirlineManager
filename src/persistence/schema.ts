@@ -20,8 +20,12 @@ import type {
   FleetState,
   GroundBridgeDelta,
   ManufacturerBacklogState,
+  OnboardServiceProfile,
   RegionDelta,
   RouteAssignment,
+  RouteDirectionMode,
+  RouteStatus,
+  ServiceAvailability,
   SimulationState,
   TimedWorldModifier,
 } from '@/engine';
@@ -34,6 +38,7 @@ export const MAX_FLEET_AIRFRAMES = 5_000;
 export const MAX_CABIN_TEMPLATES = 1_000;
 export const MAX_ROUTE_ASSIGNMENTS = 10_000;
 export const MAX_BACKLOG_MODELS = 500;
+export const MAX_AIRLINES = 500;
 
 const MAX_DATASET_VERSION_LENGTH = 128;
 const MAX_CABIN_TEMPLATE_NAME_LENGTH = 128;
@@ -429,6 +434,7 @@ const airframeInstanceSchema: z.ZodType<AirframeInstance> = z
     flightHours: nonNegativeFiniteSchema,
     condition: unitIntervalSchema,
     cabinTemplateId: entityIdSchema.nullable(),
+    homeBaseAirportId: entityIdSchema.nullable(),
   })
   .refine((item) => item.deliveryTurn >= item.orderTurn, {
     error: 'Delivery turn must not precede order turn.',
@@ -539,6 +545,79 @@ const routeFaresSchema: z.ZodType<Readonly<Partial<Record<CabinClass, number>>>>
 
 const routeServiceModeSchema = z.enum(['passenger', 'cargo', 'both']);
 
+const routeDirectionModeSchema: z.ZodType<RouteDirectionMode> = z.enum(['round_trip', 'one_way']);
+
+const routeStatusSchema: z.ZodType<RouteStatus> = z.enum(['active', 'paused']);
+
+const serviceAvailabilitySchema: z.ZodType<ServiceAvailability> = z.enum(['free', 'unavailable']);
+
+const onboardServiceProfileObjectSchema: z.ZodType<OnboardServiceProfile> = z.strictObject({
+  light_snack: serviceAvailabilitySchema,
+  hot_meal: serviceAvailabilitySchema,
+  non_alcoholic_beverages: serviceAvailabilitySchema,
+  alcoholic_beverages: serviceAvailabilitySchema,
+  headphones: serviceAvailabilitySchema,
+  blanket_and_pillow: serviceAvailabilitySchema,
+  amenity_kit: serviceAvailabilitySchema,
+});
+
+const onboardServiceProfileSchema: z.ZodType<OnboardServiceProfile> = z
+  .unknown()
+  .superRefine((raw, ctx) => {
+    if (!isPlainRecord(raw)) {
+      ctx.addIssue({ code: 'custom', message: 'Expected an onboard service profile.' });
+      return;
+    }
+    if (hasForbiddenOwnKey(raw)) {
+      ctx.addIssue({ code: 'custom', message: 'Forbidden key in onboard service profile.' });
+    }
+  })
+  .pipe(onboardServiceProfileObjectSchema);
+
+const routeServiceByCabinObjectSchema = z
+  .strictObject({
+    economy: onboardServiceProfileSchema.optional(),
+    premium_economy: onboardServiceProfileSchema.optional(),
+    business: onboardServiceProfileSchema.optional(),
+    first: onboardServiceProfileSchema.optional(),
+  })
+  .transform((parsed): Readonly<Partial<Record<CabinClass, OnboardServiceProfile>>> => {
+    const result: {
+      economy?: OnboardServiceProfile;
+      premium_economy?: OnboardServiceProfile;
+      business?: OnboardServiceProfile;
+      first?: OnboardServiceProfile;
+    } = {};
+    if (parsed.economy !== undefined) {
+      result.economy = parsed.economy;
+    }
+    if (parsed.premium_economy !== undefined) {
+      result.premium_economy = parsed.premium_economy;
+    }
+    if (parsed.business !== undefined) {
+      result.business = parsed.business;
+    }
+    if (parsed.first !== undefined) {
+      result.first = parsed.first;
+    }
+    return result;
+  });
+
+const routeServiceByCabinSchema: z.ZodType<
+  Readonly<Partial<Record<CabinClass, OnboardServiceProfile>>>
+> = z
+  .unknown()
+  .superRefine((raw, ctx) => {
+    if (!isPlainRecord(raw)) {
+      ctx.addIssue({ code: 'custom', message: 'Expected a service profile map.' });
+      return;
+    }
+    if (hasForbiddenOwnKey(raw)) {
+      ctx.addIssue({ code: 'custom', message: 'Forbidden key in service profile map.' });
+    }
+  })
+  .pipe(routeServiceByCabinObjectSchema);
+
 const routeAssignmentSchema: z.ZodType<RouteAssignment> = z
   .strictObject({
     assignmentId: entityIdSchema,
@@ -546,17 +625,31 @@ const routeAssignmentSchema: z.ZodType<RouteAssignment> = z
     airlineId: entityIdSchema,
     originAirportId: entityIdSchema,
     destinationAirportId: entityIdSchema,
+    directionMode: routeDirectionModeSchema,
+    status: routeStatusSchema,
     serviceMode: routeServiceModeSchema,
-    frequencyPerTurn: z.number().gt(0),
+    frequencyPerTurn: positiveSafeIntSchema,
     fares: routeFaresSchema,
+    cargoRatePerTon: positiveSafeIntSchema.nullable(),
+    serviceByCabin: routeServiceByCabinSchema,
     groundQuality: unitIntervalSchema,
   })
   .refine((item) => item.originAirportId !== item.destinationAirportId, {
     error: 'Origin and destination airports must differ.',
-  });
+  })
+  .refine(
+    (item) =>
+      item.serviceMode === 'passenger'
+        ? item.cargoRatePerTon === null
+        : item.cargoRatePerTon !== null,
+    {
+      error: 'Cargo rate must be set for cargo routes and null for passenger-only routes.',
+    },
+  );
 
 export const fleetStateSchema: z.ZodType<FleetState> = z.strictObject({
   nextAirframeSeq: positiveSafeIntSchema,
+  nextRouteSeq: positiveSafeIntSchema,
   airframes: z
     .array(airframeInstanceSchema)
     .max(MAX_FLEET_AIRFRAMES)
@@ -614,6 +707,7 @@ export const simulationStateSchema: z.ZodType<SimulationState> = z.strictObject(
   scenarioId: entityIdSchema,
   worldDelta: campaignWorldDeltaSchema,
   fleet: fleetStateSchema,
+  cashByAirline: createBoundedRecordMapSchema(entityIdSchema, finiteNumberSchema, MAX_AIRLINES),
 });
 
 export const saveEnvelopeSchema: z.ZodType<SaveEnvelope> = z.strictObject({

@@ -62,6 +62,7 @@ function makeAirframe(overrides: Partial<AirframeInstance>): AirframeInstance {
     flightHours: 0,
     condition: 1,
     cabinTemplateId: 'tpl-1',
+    homeBaseAirportId: null,
     ...overrides,
   };
 }
@@ -69,6 +70,7 @@ function makeAirframe(overrides: Partial<AirframeInstance>): AirframeInstance {
 function makeFleet(airframes: readonly AirframeInstance[]): FleetState {
   return {
     nextAirframeSeq: airframes.length + 1,
+    nextRouteSeq: 1,
     airframes,
     cabinTemplates: [],
     manufacturerBacklog: {},

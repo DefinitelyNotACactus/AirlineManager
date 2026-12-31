@@ -25,12 +25,17 @@ function makeWorldFields(
   scenarioId = DEFAULT_SCENARIO_ID,
   worldDelta: CampaignWorldDelta = createEmptyWorldDelta(),
   fleet: FleetState = createEmptyFleetState(),
-): Pick<SimulationState, 'datasetVersion' | 'scenarioId' | 'worldDelta' | 'fleet'> {
+  cashByAirline: Readonly<Record<string, number>> = {},
+): Pick<
+  SimulationState,
+  'datasetVersion' | 'scenarioId' | 'worldDelta' | 'fleet' | 'cashByAirline'
+> {
   return {
     datasetVersion,
     scenarioId,
     worldDelta,
     fleet,
+    cashByAirline,
   };
 }
 
@@ -101,9 +106,10 @@ describe('createInitialState', () => {
     expect(first.worldDelta.modifiers).not.toBe(second.worldDelta.modifiers);
     expect(first.fleet).not.toBe(second.fleet);
     expect(first.fleet.airframes).not.toBe(second.fleet.airframes);
+    expect(first.cashByAirline).not.toBe(second.cashByAirline);
   });
 
-  it('applies explicit datasetVersion, scenarioId, worldDelta, and fleet options', () => {
+  it('applies explicit datasetVersion, scenarioId, worldDelta, fleet, and cashByAirline options', () => {
     const worldDelta: CampaignWorldDelta = {
       regions: { lon: { populationMul: 1.1 } },
       airports: {},
@@ -113,6 +119,7 @@ describe('createInitialState', () => {
     };
     const fleet: FleetState = {
       nextAirframeSeq: 2,
+      nextRouteSeq: 1,
       airframes: [
         {
           airframeId: 'af-000001',
@@ -126,11 +133,16 @@ describe('createInitialState', () => {
           flightHours: 2400,
           condition: 0.95,
           cabinTemplateId: 'tpl-1',
+          homeBaseAirportId: 'lhr',
         },
       ],
       cabinTemplates: [],
       manufacturerBacklog: {},
       routeAssignments: [],
+    };
+    const cashByAirline: Readonly<Record<string, number>> = {
+      'airline-a': 15_000_000,
+      'airline-b': -250_000,
     };
 
     const state = createInitialState(77, {
@@ -138,6 +150,7 @@ describe('createInitialState', () => {
       scenarioId: 'era-1990',
       worldDelta,
       fleet,
+      cashByAirline,
     });
 
     expect(state).toEqual({
@@ -148,6 +161,7 @@ describe('createInitialState', () => {
       scenarioId: 'era-1990',
       worldDelta,
       fleet,
+      cashByAirline,
     });
   });
 });
@@ -285,9 +299,10 @@ describe('advanceTurn', () => {
     }
   });
 
-  it('preserves state.fleet unchanged when fleetContext is omitted', () => {
+  it('preserves state.fleet and state.cashByAirline unchanged when fleetContext is omitted', () => {
     const fleet: FleetState = Object.freeze({
       nextAirframeSeq: 2,
+      nextRouteSeq: 1,
       airframes: Object.freeze([
         Object.freeze({
           airframeId: 'af-000001',
@@ -301,24 +316,28 @@ describe('advanceTurn', () => {
           flightHours: 0,
           condition: 1,
           cabinTemplateId: null,
+          homeBaseAirportId: null,
         }),
       ]),
       cabinTemplates: Object.freeze([]),
       manufacturerBacklog: Object.freeze({ a320neo: Object.freeze({ queuedUnits: 1 }) }),
       routeAssignments: Object.freeze([]),
     });
-    const initial = Object.freeze(createInitialState(10, { fleet }));
+    const cashByAirline = Object.freeze({ 'airline-a': -500_000 });
+    const initial = Object.freeze(createInitialState(10, { fleet, cashByAirline }));
 
     const next = advanceTurn(initial);
 
     expect(next.turn).toBe(1);
     expect(next.fleet).toBe(fleet);
+    expect(next.cashByAirline).toBe(cashByAirline);
   });
 
   it('immutably advances state.fleet when fleetContext is supplied', () => {
     const model = makeTestModel();
     const initialFleet: FleetState = Object.freeze({
       nextAirframeSeq: 3,
+      nextRouteSeq: 2,
       airframes: Object.freeze([
         Object.freeze({
           airframeId: 'af-000001',
@@ -332,6 +351,7 @@ describe('advanceTurn', () => {
           flightHours: 0,
           condition: 1,
           cabinTemplateId: null,
+          homeBaseAirportId: 'lhr',
         }),
         Object.freeze({
           airframeId: 'af-000002',
@@ -345,6 +365,7 @@ describe('advanceTurn', () => {
           flightHours: 1000,
           condition: 0.98,
           cabinTemplateId: null,
+          homeBaseAirportId: 'lhr',
         }),
       ]),
       cabinTemplates: Object.freeze([]),
@@ -356,9 +377,13 @@ describe('advanceTurn', () => {
           airlineId: 'airline-a',
           originAirportId: 'lhr',
           destinationAirportId: 'cdg',
+          directionMode: 'round_trip' as const,
+          status: 'active' as const,
           serviceMode: 'passenger' as const,
           frequencyPerTurn: 10,
           fares: Object.freeze({ economy: 180 }),
+          cargoRatePerTon: null,
+          serviceByCabin: Object.freeze({}),
           groundQuality: 0.8,
         }),
       ]),
@@ -371,12 +396,14 @@ describe('advanceTurn', () => {
       },
       currentYear: 2026,
     };
-    const initial = Object.freeze(createInitialState(42, { fleet: initialFleet }));
+    const cashByAirline = Object.freeze({ 'airline-a': -123_456.5 });
+    const initial = Object.freeze(createInitialState(42, { fleet: initialFleet, cashByAirline }));
 
     const next = advanceTurn(initial, fleetContext);
 
     expect(next.turn).toBe(1);
     expect(next.fleet).not.toBe(initialFleet);
+    expect(next.cashByAirline).toBe(cashByAirline);
     expect(initial.fleet.airframes[0]?.status).toBe('on_order');
     expect(initial.fleet.airframes[1]?.ageTurns).toBe(5);
     expect(initial.fleet.manufacturerBacklog[model.id]?.queuedUnits).toBe(1);

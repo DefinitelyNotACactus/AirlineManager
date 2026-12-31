@@ -94,6 +94,7 @@ function makeAirframe(overrides: Partial<AirframeInstance>): AirframeInstance {
     flightHours: 0,
     condition: 1,
     cabinTemplateId: 'tpl-1',
+    homeBaseAirportId: null,
     ...overrides,
   };
 }
@@ -105,9 +106,13 @@ function makeAssignment(overrides: Partial<RouteAssignment>): RouteAssignment {
     airlineId: 'air_1',
     originAirportId: 'JFK',
     destinationAirportId: 'LAX',
+    directionMode: 'round_trip',
+    status: 'active',
     serviceMode: 'passenger',
     frequencyPerTurn: 10,
     fares: { economy: 250 },
+    cargoRatePerTon: null,
+    serviceByCabin: {},
     groundQuality: 0.7,
     ...overrides,
   };
@@ -398,6 +403,7 @@ describe('advanceFleetTurn active, stored, retired, and retirement rules', () =>
 
     const fleet = deepFreezeFleet({
       ...createEmptyFleetState(),
+      nextRouteSeq: 13,
       airframes: [retiringByAge, stayingActive],
       routeAssignments: [dropAssignment, keepAssignment],
     });
@@ -407,6 +413,7 @@ describe('advanceFleetTurn active, stored, retired, and retirement rules', () =>
     expect(retired?.status).toBe('retired');
     expect(retired?.ageTurns).toBe(A320NEO.expectedLifespanTurns);
     expect(result.retiredAirframeIds).toEqual(['af-retire']);
+    expect(result.fleet.nextRouteSeq).toBe(13);
     expect(result.fleet.routeAssignments).toEqual([keepAssignment]);
     expect(result.notifications).toEqual([
       {
@@ -693,6 +700,7 @@ describe('advanceFleetTurn sorting and prototype safety', () => {
 
     const fleet: FleetState = {
       nextAirframeSeq: 3,
+      nextRouteSeq: 9,
       airframes: [
         makeAirframe({
           airframeId: 'constructor',
@@ -714,6 +722,7 @@ describe('advanceFleetTurn sorting and prototype safety', () => {
 
     const result = advanceFleetTurn(fleet, 1, makeContext());
     expect(result.deliveredAirframeIds).toEqual(['af-safe', 'constructor']);
+    expect(result.fleet.nextRouteSeq).toBe(9);
     expect(Object.keys(result.fleet.manufacturerBacklog)).toEqual([B787_9.id]);
     expect(result.fleet.manufacturerBacklog[B787_9.id]).toEqual({ queuedUnits: 2 });
   });

@@ -162,6 +162,18 @@ export function placeAircraftOrder(
     };
   }
 
+  if (
+    request.homeBaseAirportId !== undefined &&
+    request.homeBaseAirportId !== null &&
+    (!ENTITY_ID_PATTERN.test(request.homeBaseAirportId) ||
+      FORBIDDEN_RECORD_KEYS.includes(request.homeBaseAirportId))
+  ) {
+    return {
+      ok: false,
+      message: 'Invalid home base airport identifier for aircraft order.',
+    };
+  }
+
   if (!Number.isSafeInteger(request.startYear) || !Number.isSafeInteger(request.startMonthIndex)) {
     return {
       ok: false,
@@ -258,10 +270,12 @@ export function placeAircraftOrder(
     flightHours: 0,
     condition: 1,
     cabinTemplateId: templateResult.cabinTemplateId,
+    homeBaseAirportId: request.homeBaseAirportId ?? null,
   };
 
   const nextFleet: FleetState = {
     nextAirframeSeq: fleet.nextAirframeSeq + 1,
+    nextRouteSeq: fleet.nextRouteSeq,
     airframes: [...fleet.airframes, airframe],
     cabinTemplates: templateResult.cabinTemplates,
     manufacturerBacklog: nextBacklog,

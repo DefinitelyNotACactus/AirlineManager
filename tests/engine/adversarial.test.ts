@@ -145,6 +145,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet: createEmptyFleetState(),
+        cashByAirline: {},
       });
       assertValidUint32(state.seed);
       assertValidUint32(state.rngState);
@@ -180,6 +181,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
       scenarioId: DEFAULT_SCENARIO_ID,
       worldDelta: createEmptyWorldDelta(),
       fleet: createEmptyFleetState(),
+      cashByAirline: {},
     });
     expect(snapshots[10]?.turn).toBe(10);
   });
@@ -194,6 +196,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet: createEmptyFleetState(),
+        cashByAirline: {},
       }),
       Object.freeze({
         seed: 7,
@@ -203,6 +206,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet: createEmptyFleetState(),
+        cashByAirline: {},
       }),
       Object.freeze({
         seed: 7,
@@ -212,6 +216,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet: createEmptyFleetState(),
+        cashByAirline: {},
       }),
       Object.freeze({
         seed: 7,
@@ -221,6 +226,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet: createEmptyFleetState(),
+        cashByAirline: {},
       }),
       Object.freeze({
         seed: 7,
@@ -230,6 +236,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
         fleet: createEmptyFleetState(),
+        cashByAirline: {},
       }),
     ];
 

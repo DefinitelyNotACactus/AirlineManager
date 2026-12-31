@@ -183,6 +183,7 @@ function makeAirframe(overrides: Partial<AirframeInstance> = {}): AirframeInstan
     flightHours: 3600,
     condition: 0.92,
     cabinTemplateId: null,
+    homeBaseAirportId: null,
     ...overrides,
   };
 }
@@ -194,9 +195,13 @@ function makeAssignment(overrides: Partial<RouteAssignment> = {}): RouteAssignme
     airlineId: 'air_1',
     originAirportId: 'JFK',
     destinationAirportId: 'LHR',
+    directionMode: 'round_trip',
+    status: 'active',
     serviceMode: 'cargo',
     frequencyPerTurn: 10,
     fares: {},
+    cargoRatePerTon: 1200,
+    serviceByCabin: {},
     groundQuality: 0.75,
     ...overrides,
   };

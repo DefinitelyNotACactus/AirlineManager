@@ -41,5 +41,6 @@ export function advanceTurn(
     scenarioId: state.scenarioId,
     worldDelta: pruneExpiredModifiers(state.worldDelta, nextTurn),
     fleet: nextFleet,
+    cashByAirline: state.cashByAirline,
   };
 }

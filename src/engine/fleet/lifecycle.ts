@@ -296,6 +296,7 @@ export function advanceFleetTurn(
 
   const nextFleet: FleetState = {
     nextAirframeSeq: fleet.nextAirframeSeq,
+    nextRouteSeq: fleet.nextRouteSeq,
     airframes: nextAirframes,
     cabinTemplates: fleet.cabinTemplates,
     manufacturerBacklog: nextBacklog,

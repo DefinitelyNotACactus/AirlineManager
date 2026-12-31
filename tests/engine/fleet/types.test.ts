@@ -11,11 +11,16 @@ import type {
   FleetState,
   ManufacturerBacklogState,
   ManufacturerSeed,
+  OnboardServiceItem,
+  OnboardServiceProfile,
   OwnershipType,
   RegulatoryAuthority,
   RouteAssignment,
+  RouteDirectionMode,
   RouteServiceMode,
+  RouteStatus,
   SeatType,
+  ServiceAvailability,
 } from '@/engine';
 
 describe('fleet types and empty-state helpers', () => {
@@ -24,6 +29,7 @@ describe('fleet types and empty-state helpers', () => {
 
     expect(state).toEqual({
       nextAirframeSeq: 1,
+      nextRouteSeq: 1,
       airframes: [],
       cabinTemplates: [],
       manufacturerBacklog: {},
@@ -51,6 +57,7 @@ describe('fleet types and empty-state helpers', () => {
   it('exports a deeply frozen EMPTY_FLEET_STATE sentinel', () => {
     expect(EMPTY_FLEET_STATE).toEqual({
       nextAirframeSeq: 1,
+      nextRouteSeq: 1,
       airframes: [],
       cabinTemplates: [],
       manufacturerBacklog: {},
@@ -65,6 +72,8 @@ describe('fleet types and empty-state helpers', () => {
 
     expect(Reflect.set(EMPTY_FLEET_STATE, 'nextAirframeSeq', 2)).toBe(false);
     expect(EMPTY_FLEET_STATE.nextAirframeSeq).toBe(1);
+    expect(Reflect.set(EMPTY_FLEET_STATE, 'nextRouteSeq', 2)).toBe(false);
+    expect(EMPTY_FLEET_STATE.nextRouteSeq).toBe(1);
     expect(Reflect.set(EMPTY_FLEET_STATE.manufacturerBacklog, 'a320neo', { queuedUnits: 1 })).toBe(
       false,
     );
@@ -141,6 +150,20 @@ describe('fleet types and empty-state helpers', () => {
       flightHours: 0,
       condition: 1,
       cabinTemplateId: template.templateId,
+      homeBaseAirportId: 'JFK',
+    };
+    const directionMode: RouteDirectionMode = 'round_trip';
+    const routeStatus: RouteStatus = 'active';
+    const availability: ServiceAvailability = 'free';
+    const item: OnboardServiceItem = 'light_snack';
+    const serviceProfile: OnboardServiceProfile = {
+      light_snack: availability,
+      hot_meal: 'unavailable',
+      non_alcoholic_beverages: 'free',
+      alcoholic_beverages: 'unavailable',
+      headphones: 'unavailable',
+      blanket_and_pillow: 'unavailable',
+      amenity_kit: 'unavailable',
     };
     const backlog: ManufacturerBacklogState = { queuedUnits: 1 };
     const assignment: RouteAssignment = {
@@ -149,13 +172,18 @@ describe('fleet types and empty-state helpers', () => {
       airlineId: 'al1',
       originAirportId: 'JFK',
       destinationAirportId: 'LHR',
+      directionMode,
+      status: routeStatus,
       serviceMode,
       frequencyPerTurn: 30,
       fares: { economy: 450 },
+      cargoRatePerTon: 1200,
+      serviceByCabin: { economy: serviceProfile },
       groundQuality: 0.8,
     };
     const fleet: FleetState = {
       nextAirframeSeq: 2,
+      nextRouteSeq: 2,
       airframes: [airframe],
       cabinTemplates: [template],
       manufacturerBacklog: { [model.id]: backlog },
@@ -163,7 +191,9 @@ describe('fleet types and empty-state helpers', () => {
     };
 
     expect(fleet.nextAirframeSeq).toBe(2);
+    expect(fleet.nextRouteSeq).toBe(2);
     expect(fleet.airframes[0]?.ownershipType).toBe('owned');
+    expect(fleet.airframes[0]?.homeBaseAirportId).toBe('JFK');
     expect(fleet.cabinTemplates[0]?.sections[0]?.amenities).toEqual({
       wifi: false,
       power: false,
@@ -171,5 +201,9 @@ describe('fleet types and empty-state helpers', () => {
     });
     expect(fleet.manufacturerBacklog['a320neo']).toEqual({ queuedUnits: 1 });
     expect(fleet.routeAssignments[0]?.serviceMode).toBe('both');
+    expect(fleet.routeAssignments[0]?.directionMode).toBe('round_trip');
+    expect(fleet.routeAssignments[0]?.status).toBe('active');
+    expect(fleet.routeAssignments[0]?.cargoRatePerTon).toBe(1200);
+    expect(fleet.routeAssignments[0]?.serviceByCabin.economy?.[item]).toBe('free');
   });
 });

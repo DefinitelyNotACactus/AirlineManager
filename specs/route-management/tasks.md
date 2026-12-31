@@ -4,15 +4,15 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T1: Extend fleet/state domain contracts, orders, and in-place v2 persistence schema
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/engine/fleet/types.ts`, `src/engine/fleet/orders.ts`, `src/engine/fleet/lifecycle.ts`, `src/engine/state.ts`, `src/engine/turn.ts`, `src/engine/index.ts`, `src/persistence/schema.ts`, `src/persistence/index.ts`, `tests/engine/fleet/`, `tests/engine/cargo/`, `tests/engine/turn.test.ts`, `tests/engine/adversarial.test.ts`, `tests/persistence/`
 - **Covers:** R1, R2, AC1, AC2
 - **Done When:** `AirframeInstance.homeBaseAirportId`, optional `PlaceAircraftOrderRequest.homeBaseAirportId` (with `ENTITY_ID_PATTERN`/`FORBIDDEN_RECORD_KEYS` validation), `FleetState.nextRouteSeq` (default `1`, preserved by `placeAircraftOrder` and `advanceFleetTurn`), `RouteAssignment` (`directionMode`, `status`, `cargoRatePerTon`, `serviceByCabin`, integer `frequencyPerTurn`), `'CARGO_RATE_INVALID'` reason code, and `SimulationState.cashByAirline` (default `{}`, preserved by `advanceTurn`) are defined and exported; `src/persistence/schema.ts` validates all new fields in place at `CURRENT_SCHEMA_VERSION = 2` with `z.strictObject`, outer and inner `isPlainRecord`/`FORBIDDEN_RECORD_KEYS` rejection on `serviceByCabin`, `MAX_AIRLINES = 500`, integer `frequencyPerTurn`, and `serviceMode`/`cargoRatePerTon` consistency; existing fixtures and new adversarial persistence tests pass at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `RouteDirectionMode`, `RouteStatus`, `OnboardServiceItem`, `ServiceAvailability`, `OnboardServiceProfile`, `AirframeInstance.homeBaseAirportId`, `FleetState.nextRouteSeq` (`1`), extended `RouteAssignment`, `'CARGO_RATE_INVALID'`, `SimulationState.cashByAirline` (`{}`), and in-place v2 `schema.ts` validation (`MAX_AIRLINES = 500`, outer+inner `serviceByCabin` checks). Coverage: `state.ts`/`turn.ts`/`fleet/types.ts`/`schema.ts` 100%/100%, `lifecycle.ts` 100%/98.48%, `orders.ts` 98.71%/98.79%. Verifier added adversarial tests (`76/76` passing), 0 blockers, 3 nits.
 
 ## T2: Implement home-base connected-graph analysis and bridge pruning
 
-- **Status:** `pending`
+- **Status:** `in_progress`
 - **Scope:** `src/engine/routes/types.ts`, `src/engine/routes/graph.ts`, `src/engine/index.ts`, `tests/engine/routes/graph.test.ts`
 - **Covers:** R1, R3, AC1, AC3
 - **Done When:** `RouteRemovalPreview`, `RoutePausePreview`, `AirframeRebaseCheck`, `getReachableAirports`, `canConnectRouteToAirframe`, `findOrphanedRoutes`, `previewRouteRemoval`, `previewRoutePause`, and `canRebaseAirframe` implement undirected BFS connectivity anchored at `homeBaseAirportId` (supporting parallel routes by `assignmentId`, missing-airframe and `null`-home-base handling, active-subgraph vs. full-graph invariants, and UTF-16-sorted outputs); unit tests verify chaining (`GRU <-> NAT` + `GRU <-> REC` + `REC <-> SSA`), triangular one-way loops, parallel-edge resilience, disconnected rejection, bridge removal pruning + auto-pausing, bridge pause cascading, and inside/outside/paused-only/`null`-base rebasing at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
