@@ -3,9 +3,11 @@ import {
   type AirlineDisplayMeta,
   type AirportNode,
   type CabinClass,
+  type CargoSnapshot,
   type DemandSnapshot,
   type FlightCabinSnapshot,
   type FlightEdge,
+  type FlightCargoSnapshot,
   type PassengerSegment,
   type RegionAirlineSnapshot,
   type RegionNode,
@@ -104,7 +106,7 @@ function toSortedArray(set: ReadonlySet<string> | undefined): readonly string[] 
   return Array.from(set).sort(compareUtf16);
 }
 
-function getOrCreateList<T>(map: Map<string, T[]>, key: string): T[] {
+function getOrCreateList<K, T>(map: Map<K, T[]>, key: K): T[] {
   const existing = map.get(key);
   if (existing !== undefined) {
     return existing;
@@ -756,6 +758,356 @@ interface MutableCorridor {
   readonly spilledDemand: number;
   readonly colorHex: number;
   readonly cabins: Readonly<Partial<Record<CabinClass, CabinSliceVM>>>;
+  readonly cargoCarriedTons?: number;
+  readonly cargoCapacityTons?: number;
+  readonly cargoSpilledTons?: number;
+  readonly cargoLoadFactor?: number;
+}
+
+interface CargoLegAcc {
+  carriedTons: number;
+  capacityTons: number;
+  spilledTons: number;
+}
+
+interface CargoMetrics {
+  readonly cargoCarriedTons: number;
+  readonly cargoCapacityTons: number;
+  readonly cargoSpilledTons: number;
+  readonly cargoLoadFactor: number;
+}
+
+interface CargoCorridorAcc {
+  readonly id: string;
+  readonly airlineId: string;
+  readonly minRecord: ActiveAirportRecord;
+  readonly maxRecord: ActiveAirportRecord;
+  readonly omega: number;
+  forward: CargoLegAcc | null;
+  reverse: CargoLegAcc | null;
+}
+
+function compareFlightCargosById(a: FlightCargoSnapshot, b: FlightCargoSnapshot): number {
+  return compareUtf16(a.cargoEdgeId, b.cargoEdgeId);
+}
+
+function finalizeCargoMetrics(acc: CargoLegAcc): CargoMetrics {
+  return {
+    cargoCarriedTons: acc.carriedTons,
+    cargoCapacityTons: acc.capacityTons,
+    cargoSpilledTons: acc.spilledTons,
+    cargoLoadFactor: acc.capacityTons > 0 ? acc.carriedTons / acc.capacityTons : 0,
+  };
+}
+
+function attachCargoToLeg(leg: RouteLegVM, cargo: CargoMetrics): RouteLegVM {
+  return {
+    ...leg,
+    cargoCarriedTons: cargo.cargoCarriedTons,
+    cargoCapacityTons: cargo.cargoCapacityTons,
+    cargoSpilledTons: cargo.cargoSpilledTons,
+    cargoLoadFactor: cargo.cargoLoadFactor,
+  };
+}
+
+function buildCargoOnlyLeg(
+  originAirportId: string,
+  destinationAirportId: string,
+  cargo: CargoMetrics,
+): RouteLegVM {
+  return {
+    originAirportId,
+    destinationAirportId,
+    flightEdgeIds: [],
+    cabinMask: 0,
+    seatsOffered: 0,
+    passengersBoarded: 0,
+    localPassengers: 0,
+    connectingPassengers: 0,
+    roundTripPassengers: 0,
+    oneWayPassengers: 0,
+    passengersBySegment: ZERO_BY_SEGMENT,
+    loadFactor: 0,
+    revenue: 0,
+    spilledDemand: 0,
+    colorHex: getRouteLoadColorHex(cargo.cargoLoadFactor, cargo.cargoSpilledTons),
+    cabins: {},
+    cargoCarriedTons: cargo.cargoCarriedTons,
+    cargoCapacityTons: cargo.cargoCapacityTons,
+    cargoSpilledTons: cargo.cargoSpilledTons,
+    cargoLoadFactor: cargo.cargoLoadFactor,
+  };
+}
+
+function aggregateCargoMetrics(
+  fwdCargo: CargoMetrics | null,
+  revCargo: CargoMetrics | null,
+): CargoMetrics | null {
+  if (fwdCargo !== null && revCargo !== null) {
+    return {
+      cargoCarriedTons: fwdCargo.cargoCarriedTons + revCargo.cargoCarriedTons,
+      cargoCapacityTons: fwdCargo.cargoCapacityTons + revCargo.cargoCapacityTons,
+      cargoSpilledTons: fwdCargo.cargoSpilledTons + revCargo.cargoSpilledTons,
+      cargoLoadFactor: Math.max(fwdCargo.cargoLoadFactor, revCargo.cargoLoadFactor),
+    };
+  }
+  return fwdCargo ?? revCargo;
+}
+
+function buildCargoOnlyCorridor(
+  acc: CargoCorridorAcc,
+  airlineName: string,
+  fwdCargo: CargoMetrics | null,
+  revCargo: CargoMetrics | null,
+  corridorCargo: CargoMetrics,
+): MutableCorridor {
+  const scaledArch = ROUTE_ARCH_SLOPE * acc.omega;
+  const archHeight = scaledArch < ROUTE_MAX_ARCH_HEIGHT ? scaledArch : ROUTE_MAX_ARCH_HEIGHT;
+  const minAirportId = acc.minRecord.airport.id;
+  const maxAirportId = acc.maxRecord.airport.id;
+  return {
+    id: acc.id,
+    airlineId: acc.airlineId,
+    airlineName,
+    minAirportId,
+    maxAirportId,
+    startUnit: acc.minRecord.unitPos,
+    endUnit: acc.maxRecord.unitPos,
+    distanceKm: acc.omega * EARTH_RADIUS_KM,
+    angularSeparationRad: acc.omega,
+    archHeight,
+    apexRadius: ROUTE_BASE_RADIUS + archHeight,
+    laneRank: 0,
+    forwardLeg: fwdCargo !== null ? buildCargoOnlyLeg(minAirportId, maxAirportId, fwdCargo) : null,
+    reverseLeg: revCargo !== null ? buildCargoOnlyLeg(maxAirportId, minAirportId, revCargo) : null,
+    cabinMask: 0,
+    seatsOffered: 0,
+    passengersBoarded: 0,
+    localPassengers: 0,
+    connectingPassengers: 0,
+    roundTripPassengers: 0,
+    oneWayPassengers: 0,
+    passengersBySegment: ZERO_BY_SEGMENT,
+    loadFactor: 0,
+    revenue: 0,
+    spilledDemand: 0,
+    colorHex: getRouteLoadColorHex(corridorCargo.cargoLoadFactor, corridorCargo.cargoSpilledTons),
+    cabins: {},
+    cargoCarriedTons: corridorCargo.cargoCarriedTons,
+    cargoCapacityTons: corridorCargo.cargoCapacityTons,
+    cargoSpilledTons: corridorCargo.cargoSpilledTons,
+    cargoLoadFactor: corridorCargo.cargoLoadFactor,
+  };
+}
+
+function mergeCargoIntoCorridor(
+  existing: MutableCorridor,
+  fwdCargo: CargoMetrics | null,
+  revCargo: CargoMetrics | null,
+  corridorCargo: CargoMetrics,
+): MutableCorridor {
+  const forwardLeg =
+    fwdCargo === null
+      ? existing.forwardLeg
+      : existing.forwardLeg === null
+        ? buildCargoOnlyLeg(existing.minAirportId, existing.maxAirportId, fwdCargo)
+        : attachCargoToLeg(existing.forwardLeg, fwdCargo);
+  const reverseLeg =
+    revCargo === null
+      ? existing.reverseLeg
+      : existing.reverseLeg === null
+        ? buildCargoOnlyLeg(existing.maxAirportId, existing.minAirportId, revCargo)
+        : attachCargoToLeg(existing.reverseLeg, revCargo);
+  return {
+    ...existing,
+    forwardLeg,
+    reverseLeg,
+    cargoCarriedTons: corridorCargo.cargoCarriedTons,
+    cargoCapacityTons: corridorCargo.cargoCapacityTons,
+    cargoSpilledTons: corridorCargo.cargoSpilledTons,
+    cargoLoadFactor: corridorCargo.cargoLoadFactor,
+  };
+}
+
+function applyCargoSnapshot(
+  world: ResolvedWorld,
+  flightCargos: readonly FlightCargoSnapshot[],
+  activeById: ReadonlyMap<string, ActiveAirportRecord>,
+  airportCount: number,
+  routes: MutableCorridor[],
+  routesById: Record<string, MutableCorridor>,
+  baseAirlineIds: readonly string[],
+  baseAirlinesById: Readonly<Record<string, AirlineDisplayMeta>>,
+  warnings: string[],
+): {
+  readonly airlineIds: readonly string[];
+  readonly airlinesById: Readonly<Record<string, AirlineDisplayMeta>>;
+} {
+  const orderedCargos = [...flightCargos].sort(compareFlightCargosById);
+  const cargoCorridors = new Map<string, CargoCorridorAcc>();
+  const airlineIdSet = new Set<string>(baseAirlineIds);
+  let airlinesChanged = false;
+  const airlinesById: Record<string, AirlineDisplayMeta> = { ...baseAirlinesById };
+
+  for (const cargo of orderedCargos) {
+    const originRecord = activeById.get(cargo.originAirportId);
+    const destRecord = activeById.get(cargo.destinationAirportId);
+    if (originRecord === undefined || destRecord === undefined) {
+      continue;
+    }
+    const isForward = originRecord.index < destRecord.index;
+    const minRecord = isForward ? originRecord : destRecord;
+    const maxRecord = isForward ? destRecord : originRecord;
+    const startUnit = minRecord.unitPos;
+    const endUnit = maxRecord.unitPos;
+    const rawDot = startUnit.x * endUnit.x + startUnit.y * endUnit.y + startUnit.z * endUnit.z;
+    const dot = rawDot < -1 ? -1 : rawDot > 1 ? 1 : rawDot;
+    const omega = Math.acos(dot);
+    if (Math.sin(omega) < COINCIDENT_SIN_EPSILON && dot > 0) {
+      warnings.push(
+        `Route ${cargo.cargoEdgeId} has coincident endpoints and was omitted from the map.`,
+      );
+      continue;
+    }
+
+    if (!airlineIdSet.has(cargo.airlineId)) {
+      airlineIdSet.add(cargo.airlineId);
+      airlinesChanged = true;
+      const meta = world.airlinesMeta[cargo.airlineId];
+      airlinesById[cargo.airlineId] =
+        meta !== undefined
+          ? meta
+          : {
+              id: cargo.airlineId,
+              name: cargo.airlineId,
+              iataCode: cargo.airlineId.slice(0, 2).toUpperCase(),
+              colorHex: DEFAULT_AIRLINE_COLOR_HEX,
+            };
+    }
+
+    const corridorId = `${cargo.airlineId}|${minRecord.airport.id}|${maxRecord.airport.id}`;
+    let acc = cargoCorridors.get(corridorId);
+    if (acc === undefined) {
+      acc = {
+        id: corridorId,
+        airlineId: cargo.airlineId,
+        minRecord,
+        maxRecord,
+        omega,
+        forward: null,
+        reverse: null,
+      };
+      cargoCorridors.set(corridorId, acc);
+    }
+    const legAcc = isForward ? acc.forward : acc.reverse;
+    if (legAcc === null) {
+      const created: CargoLegAcc = {
+        carriedTons: cargo.carriedTons,
+        capacityTons: cargo.capacityTons,
+        spilledTons: cargo.spilledTons,
+      };
+      if (isForward) {
+        acc.forward = created;
+      } else {
+        acc.reverse = created;
+      }
+    } else {
+      legAcc.carriedTons += cargo.carriedTons;
+      legAcc.capacityTons += cargo.capacityTons;
+      legAcc.spilledTons += cargo.spilledTons;
+    }
+  }
+
+  if (cargoCorridors.size === 0) {
+    return { airlineIds: baseAirlineIds, airlinesById: baseAirlinesById };
+  }
+
+  const routeIndexById = new Map<string, number>();
+  const pairMembers = new Map<number, number[]>();
+  for (let i = 0; i < routes.length; i += 1) {
+    const route = routes[i];
+    if (route === undefined) {
+      continue;
+    }
+    routeIndexById.set(route.id, i);
+    const minRecord = activeById.get(route.minAirportId);
+    const maxRecord = activeById.get(route.maxAirportId);
+    if (minRecord !== undefined && maxRecord !== undefined) {
+      const pairKey = minRecord.index * airportCount + maxRecord.index;
+      getOrCreateList(pairMembers, pairKey).push(i);
+    }
+  }
+
+  const sortedCargoCorridors = Array.from(cargoCorridors.values()).sort((a, b) =>
+    compareUtf16(a.id, b.id),
+  );
+  const dirtyPairs = new Set<number>();
+
+  for (const acc of sortedCargoCorridors) {
+    const fwdCargo = acc.forward !== null ? finalizeCargoMetrics(acc.forward) : null;
+    const revCargo = acc.reverse !== null ? finalizeCargoMetrics(acc.reverse) : null;
+    const corridorCargo = aggregateCargoMetrics(fwdCargo, revCargo);
+    if (corridorCargo === null) {
+      continue;
+    }
+    const existingIdx = routeIndexById.get(acc.id);
+    if (existingIdx !== undefined) {
+      const existing = routes[existingIdx];
+      if (existing === undefined) {
+        continue;
+      }
+      const merged = mergeCargoIntoCorridor(existing, fwdCargo, revCargo, corridorCargo);
+      routes[existingIdx] = merged;
+      routesById[merged.id] = merged;
+      continue;
+    }
+
+    const airlineMeta = airlinesById[acc.airlineId];
+    const airlineName = airlineMeta !== undefined ? airlineMeta.name : acc.airlineId;
+    const created = buildCargoOnlyCorridor(acc, airlineName, fwdCargo, revCargo, corridorCargo);
+    const newIndex = routes.length;
+    routes.push(created);
+    routesById[created.id] = created;
+    routeIndexById.set(created.id, newIndex);
+    acc.minRecord.acc.routeCount += 1;
+    acc.minRecord.acc.airlineIds.add(acc.airlineId);
+    acc.maxRecord.acc.routeCount += 1;
+    acc.maxRecord.acc.airlineIds.add(acc.airlineId);
+    const pairKey = acc.minRecord.index * airportCount + acc.maxRecord.index;
+    getOrCreateList(pairMembers, pairKey).push(newIndex);
+    dirtyPairs.add(pairKey);
+  }
+
+  for (const pairKey of dirtyPairs) {
+    const indices = pairMembers.get(pairKey);
+    if (indices === undefined || indices.length <= 1) {
+      continue;
+    }
+    const ordered = [...indices].sort((idxA, idxB) => {
+      const a = routes[idxA];
+      const b = routes[idxB];
+      if (a === undefined || b === undefined) {
+        return 0;
+      }
+      return compareUtf16(a.airlineId, b.airlineId);
+    });
+    const count = ordered.length;
+    for (let pos = 0; pos < count; pos += 1) {
+      const routeIdx = ordered[pos];
+      if (routeIdx === undefined) {
+        continue;
+      }
+      const route = routes[routeIdx];
+      if (route !== undefined) {
+        route.laneRank = pos - (count - 1) / 2;
+      }
+    }
+  }
+
+  return {
+    airlineIds: airlinesChanged ? Array.from(airlineIdSet).sort(compareUtf16) : baseAirlineIds,
+    airlinesById: airlinesChanged ? airlinesById : baseAirlinesById,
+  };
 }
 
 interface MultiEdgeCorridorAcc {
@@ -1101,6 +1453,7 @@ export function buildGlobeViewModel(
   world: ResolvedWorld,
   snapshot: DemandSnapshot,
   turnNumber: number,
+  cargoSnapshot?: CargoSnapshot,
 ): GlobeViewModel {
   const warnings: string[] = [...world.warnings];
 
@@ -1177,8 +1530,8 @@ export function buildGlobeViewModel(
   }
 
   const {
-    airlineIds,
-    airlinesById,
+    airlineIds: baseAirlineIds,
+    airlinesById: baseAirlinesById,
     edgeAccById,
     playerBoardedTotal,
     playerRevenueTotal,
@@ -1237,7 +1590,7 @@ export function buildGlobeViewModel(
 
     if (corridor === undefined) {
       const corridorId = `${edge.airlineId}|${minRecord.airport.id}|${maxRecord.airport.id}`;
-      const airlineMeta = airlinesById[edge.airlineId];
+      const airlineMeta = baseAirlinesById[edge.airlineId];
       const airlineName = airlineMeta !== undefined ? airlineMeta.name : edge.airlineId;
       corridor = buildSingleEdgeCorridor(
         corridorId,
@@ -1308,12 +1661,30 @@ export function buildGlobeViewModel(
     for (const multiAcc of multiEdgeById.values()) {
       const prev = routes[multiAcc.index];
       const laneRank = prev !== undefined ? prev.laneRank : 0;
-      const airlineMeta = airlinesById[multiAcc.airlineId];
+      const airlineMeta = baseAirlinesById[multiAcc.airlineId];
       const airlineName = airlineMeta !== undefined ? airlineMeta.name : multiAcc.airlineId;
       const rebuilt = buildCorridorFromMultiAcc(multiAcc, airlineName, laneRank, edgeAccById);
       routes[multiAcc.index] = rebuilt;
       routesById[rebuilt.id] = rebuilt;
     }
+  }
+
+  let airlineIds = baseAirlineIds;
+  let airlinesById = baseAirlinesById;
+  if (cargoSnapshot !== undefined && cargoSnapshot.flightCargos.length > 0) {
+    const mergedAirlines = applyCargoSnapshot(
+      world,
+      cargoSnapshot.flightCargos,
+      activeById,
+      airportCount,
+      routes,
+      routesById,
+      baseAirlineIds,
+      baseAirlinesById,
+      warnings,
+    );
+    airlineIds = mergedAirlines.airlineIds;
+    airlinesById = mergedAirlines.airlinesById;
   }
 
   const airports: AirportNodeVM[] = [];
@@ -1444,8 +1815,12 @@ export function isRouteVisible(route: RouteCorridorVM, filters: GlobeFilters): b
   if (slice === null) {
     return false;
   }
-  if (filters.spillOnly && slice.spilledDemand <= 0) {
-    return false;
+  if (filters.spillOnly) {
+    const hasPassengerSpill = slice.spilledDemand > 0;
+    const hasCargoSpill = filters.cabinClass === 'ALL' && (route.cargoSpilledTons ?? 0) > 0;
+    if (!hasPassengerSpill && !hasCargoSpill) {
+      return false;
+    }
   }
   return true;
 }

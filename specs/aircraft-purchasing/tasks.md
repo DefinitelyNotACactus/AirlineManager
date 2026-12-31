@@ -76,8 +76,8 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T10: Add renderer cargo corridor view-model parity and run full verification
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/renderer/types.ts`, `src/renderer/viewModel.ts`, `tests/renderer/viewModel.test.ts`
 - **Covers:** R1, R7, AC1, AC7, AC8
 - **Done When:** `RouteLegVM` and `RouteCorridorVM` expose optional `cargoCarriedTons`, `cargoCapacityTons`, `cargoSpilledTons`, and `cargoLoadFactor`; `buildGlobeViewModel(world, snapshot, turnNumber, cargoSnapshot?)` preserves bit-for-bit output when `cargoSnapshot` is omitted, registers cargo-only airlines in `airlineIds`/`airlinesById`, folds multi-edge cargo legs, attaches cargo onto mixed legs without altering passenger `colorHex`/`loadFactor`, supports hybrid passenger/cargo corridors and bidirectional freighter-only corridors (`flightEdgeIds: []`, `cabinMask: 0`, bottleneck `cargoLoadFactor`, lane fanning, `routeCount`, coincident warnings), and updates `isRouteVisible` for `spillOnly` under `cabinClass === 'ALL'`; unit tests pass at `>= 90%` per-file coverage, and full `pnpm run verify` (including `test:e2e`) exits `0`.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added optional `cargo*` fields on `RouteLegVM`/`RouteCorridorVM` (`src/renderer/types.ts`), cargo folding/hybrid/freighter-only corridor parity in `buildGlobeViewModel`, and `spillOnly` update in `isRouteVisible` (`src/renderer/viewModel.ts`, 97.81% Lines / 91.53% Branch). Verifier added adversarial tests (`27/27` passing in `tests/renderer/viewModel.test.ts`), 0 blockers, 3 nits.

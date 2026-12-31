@@ -6,9 +6,11 @@ import {
   resolveDemandTurn,
   resolveEffectiveWorld,
   type AirportNode,
+  type CargoSnapshot,
   type DemandDiagnostics,
   type DemandSnapshot,
   type FlightCabinSnapshot,
+  type FlightCargoSnapshot,
   type FlightEdge,
   type GroundBridge,
   type OdMarketSnapshot,
@@ -2022,5 +2024,716 @@ describe('buildGlobeViewModel', () => {
     };
 
     expect(JSON.stringify(buildGlobeViewModel(shuffledWorld, shuffledSnapshot, 0))).toBe(baseVm);
+  });
+
+  describe('cargo corridor parity', () => {
+    function makeCargoSnapshot(flightCargos: readonly FlightCargoSnapshot[]): CargoSnapshot {
+      let totalCarriedTons = 0;
+      let totalSpilledTons = 0;
+      for (const entry of flightCargos) {
+        totalCarriedTons += entry.carriedTons;
+        totalSpilledTons += entry.spilledTons;
+      }
+      return {
+        flightCargos,
+        odCargoMarkets: [],
+        diagnostics: {
+          totalPotentialTons: totalCarriedTons + totalSpilledTons,
+          totalCarriedTons,
+          totalSpilledTons,
+          evaluatedOdPairs: 0,
+          activeCargoEdges: flightCargos.length,
+        },
+      };
+    }
+
+    const ALL_NO_SPILL: GlobeFilters = {
+      airlineId: 'ALL',
+      cabinClass: 'ALL',
+      spillOnly: false,
+      terrainPreset: 'earth',
+    };
+
+    const ALL_SPILL_ONLY: GlobeFilters = {
+      airlineId: 'ALL',
+      cabinClass: 'ALL',
+      spillOnly: true,
+      terrainPreset: 'earth',
+    };
+
+    const ECON_NO_SPILL: GlobeFilters = {
+      airlineId: 'ALL',
+      cabinClass: 'economy',
+      spillOnly: false,
+      terrainPreset: 'earth',
+    };
+
+    const ECON_SPILL_ONLY: GlobeFilters = {
+      airlineId: 'ALL',
+      cabinClass: 'economy',
+      spillOnly: true,
+      terrainPreset: 'earth',
+    };
+
+    it('produces bit-for-bit identical output when cargoSnapshot is omitted or empty', () => {
+      const world = makeFixtureWorld();
+      const snapshot = makeFixtureSnapshot();
+      const baseVm = buildGlobeViewModel(world, snapshot, 2);
+      const emptyCargoVm = buildGlobeViewModel(world, snapshot, 2, makeCargoSnapshot([]));
+
+      expect(JSON.stringify(emptyCargoVm)).toBe(JSON.stringify(baseVm));
+      for (const route of baseVm.routes) {
+        expect(Object.prototype.hasOwnProperty.call(route, 'cargoCarriedTons')).toBe(false);
+        expect(Object.prototype.hasOwnProperty.call(route, 'cargoCapacityTons')).toBe(false);
+        expect(Object.prototype.hasOwnProperty.call(route, 'cargoSpilledTons')).toBe(false);
+        expect(Object.prototype.hasOwnProperty.call(route, 'cargoLoadFactor')).toBe(false);
+        if (route.forwardLeg !== null) {
+          expect(Object.prototype.hasOwnProperty.call(route.forwardLeg, 'cargoCarriedTons')).toBe(
+            false,
+          );
+        }
+        if (route.reverseLeg !== null) {
+          expect(Object.prototype.hasOwnProperty.call(route.reverseLeg, 'cargoCarriedTons')).toBe(
+            false,
+          );
+        }
+      }
+    });
+
+    it('attaches folded cargo metrics onto mixed passenger legs without altering passenger loadFactor or colorHex', () => {
+      const world = makeFixtureWorld();
+      const snapshot = makeFixtureSnapshot();
+      const baseVm = buildGlobeViewModel(world, snapshot, 1);
+      const baseBa = baseVm.routesById['air-2|AAA|BBB'];
+      expect(baseBa).toBeDefined();
+      if (baseBa === undefined) {
+        return;
+      }
+
+      const cargoSnapshot = makeCargoSnapshot([
+        {
+          cargoEdgeId: 'c-ba-1',
+          airlineId: 'air-2',
+          originAirportId: 'BBB',
+          destinationAirportId: 'AAA',
+          serviceMode: 'both',
+          capacityTons: 20,
+          demandTons: 15,
+          carriedTons: 15,
+          spilledTons: 0,
+          loadFactor: 0.75,
+        },
+        {
+          cargoEdgeId: 'c-ba-2',
+          airlineId: 'air-2',
+          originAirportId: 'BBB',
+          destinationAirportId: 'AAA',
+          serviceMode: 'both',
+          capacityTons: 30,
+          demandTons: 35,
+          carriedTons: 30,
+          spilledTons: 5,
+          loadFactor: 1.0,
+        },
+      ]);
+
+      const vm = buildGlobeViewModel(world, snapshot, 1, cargoSnapshot);
+      const ba = vm.routesById['air-2|AAA|BBB'];
+      expect(ba).toBeDefined();
+      if (ba === undefined) {
+        return;
+      }
+
+      expect(ba.loadFactor).toBe(baseBa.loadFactor);
+      expect(ba.colorHex).toBe(baseBa.colorHex);
+      expect(ba.seatsOffered).toBe(baseBa.seatsOffered);
+      expect(ba.passengersBoarded).toBe(baseBa.passengersBoarded);
+      expect(ba.cabins).toEqual(baseBa.cabins);
+
+      expect(ba.reverseLeg?.loadFactor).toBe(baseBa.reverseLeg?.loadFactor);
+      expect(ba.reverseLeg?.colorHex).toBe(baseBa.reverseLeg?.colorHex);
+      expect(ba.reverseLeg?.cargoCarriedTons).toBeCloseTo(45, 12);
+      expect(ba.reverseLeg?.cargoCapacityTons).toBeCloseTo(50, 12);
+      expect(ba.reverseLeg?.cargoSpilledTons).toBeCloseTo(5, 12);
+      expect(ba.reverseLeg?.cargoLoadFactor).toBeCloseTo(0.9, 12);
+
+      expect(ba.cargoCarriedTons).toBeCloseTo(45, 12);
+      expect(ba.cargoCapacityTons).toBeCloseTo(50, 12);
+      expect(ba.cargoSpilledTons).toBeCloseTo(5, 12);
+      expect(ba.cargoLoadFactor).toBeCloseTo(0.9, 12);
+      expect(ba.forwardLeg).toBeNull();
+    });
+
+    it('handles zero-capacity cargo legs gracefully with cargoLoadFactor 0', () => {
+      const world = makeFixtureWorld();
+      const snapshot = makeFixtureSnapshot();
+      const vm = buildGlobeViewModel(
+        world,
+        snapshot,
+        1,
+        makeCargoSnapshot([
+          {
+            cargoEdgeId: 'c-zero',
+            airlineId: 'cargo-z',
+            originAirportId: 'BBB',
+            destinationAirportId: 'CCC',
+            serviceMode: 'cargo',
+            capacityTons: 0,
+            demandTons: 0,
+            carriedTons: 0,
+            spilledTons: 0,
+            loadFactor: 0,
+          },
+        ]),
+      );
+
+      const route = vm.routesById['cargo-z|BBB|CCC'];
+      expect(route).toBeDefined();
+      expect(route?.cargoLoadFactor).toBe(0);
+      expect(route?.colorHex).toBe(ROUTE_COLOR_NORMAL_HEX);
+    });
+
+    it('populates hybrid bidirectional corridors while preserving passenger loadFactor and colorHex', () => {
+      const world = makeFixtureWorld();
+      const snapshot = makeFixtureSnapshot();
+      const baseVm = buildGlobeViewModel(world, snapshot, 1);
+      const baseAb = baseVm.routesById['air-1|AAA|BBB'];
+      const baseBa = baseVm.routesById['air-2|AAA|BBB'];
+      expect(baseAb).toBeDefined();
+      expect(baseBa).toBeDefined();
+      if (baseAb === undefined || baseBa === undefined) {
+        return;
+      }
+
+      const cargoSnapshot = makeCargoSnapshot([
+        {
+          cargoEdgeId: 'c-ab-belly',
+          airlineId: 'air-1',
+          originAirportId: 'AAA',
+          destinationAirportId: 'BBB',
+          serviceMode: 'both',
+          capacityTons: 40,
+          demandTons: 20,
+          carriedTons: 20,
+          spilledTons: 0,
+          loadFactor: 0.5,
+        },
+        {
+          cargoEdgeId: 'c-ba-freight',
+          airlineId: 'air-1',
+          originAirportId: 'BBB',
+          destinationAirportId: 'AAA',
+          serviceMode: 'cargo',
+          capacityTons: 100,
+          demandTons: 112,
+          carriedTons: 100,
+          spilledTons: 12,
+          loadFactor: 1.0,
+        },
+        {
+          cargoEdgeId: 'c-ab-air2-freight',
+          airlineId: 'air-2',
+          originAirportId: 'AAA',
+          destinationAirportId: 'BBB',
+          serviceMode: 'cargo',
+          capacityTons: 50,
+          demandTons: 46,
+          carriedTons: 46,
+          spilledTons: 0,
+          loadFactor: 0.92,
+        },
+      ]);
+
+      const vm = buildGlobeViewModel(world, snapshot, 1, cargoSnapshot);
+      const ab = vm.routesById['air-1|AAA|BBB'];
+      expect(ab).toBeDefined();
+      if (ab === undefined) {
+        return;
+      }
+      expect(ab.loadFactor).toBe(baseAb.loadFactor);
+      expect(ab.colorHex).toBe(baseAb.colorHex);
+      expect(ab.forwardLeg?.flightEdgeIds).toEqual(['r-ab']);
+      expect(ab.forwardLeg?.cargoCarriedTons).toBe(20);
+      expect(ab.reverseLeg?.flightEdgeIds).toEqual([]);
+      expect(ab.reverseLeg?.cabinMask).toBe(0);
+      expect(ab.reverseLeg?.seatsOffered).toBe(0);
+      expect(ab.reverseLeg?.passengersBoarded).toBe(0);
+      expect(ab.reverseLeg?.loadFactor).toBe(0);
+      expect(ab.reverseLeg?.colorHex).toBe(ROUTE_COLOR_SPILL_HEX);
+      expect(ab.reverseLeg?.cargoSpilledTons).toBe(12);
+      expect(ab.reverseLeg?.cargoLoadFactor).toBe(1.0);
+      expect(ab.cargoCarriedTons).toBe(120);
+      expect(ab.cargoCapacityTons).toBe(140);
+      expect(ab.cargoSpilledTons).toBe(12);
+      expect(ab.cargoLoadFactor).toBe(1.0);
+
+      const ba = vm.routesById['air-2|AAA|BBB'];
+      expect(ba?.loadFactor).toBe(baseBa.loadFactor);
+      expect(ba?.colorHex).toBe(baseBa.colorHex);
+      expect(ba?.forwardLeg?.flightEdgeIds).toEqual([]);
+      expect(ba?.forwardLeg?.colorHex).toBe(ROUTE_COLOR_HIGH_LOAD_HEX);
+      expect(ba?.forwardLeg?.cargoLoadFactor).toBeCloseTo(0.92, 12);
+      expect(ba?.reverseLeg?.flightEdgeIds).toEqual(['r-ba']);
+    });
+
+    it('merges bidirectional freighter-only corridors, registers cargo-only carriers, updates airport stats, and fans lanes', () => {
+      const world = makeFixtureWorld();
+      const snapshot = makeFixtureSnapshot();
+      const cargoSnapshot = makeCargoSnapshot([
+        {
+          cargoEdgeId: 'f-fwd-1',
+          airlineId: 'air-cargo',
+          originAirportId: 'AAA',
+          destinationAirportId: 'BBB',
+          serviceMode: 'cargo',
+          capacityTons: 50,
+          demandTons: 25,
+          carriedTons: 25,
+          spilledTons: 0,
+          loadFactor: 0.5,
+        },
+        {
+          cargoEdgeId: 'f-fwd-2',
+          airlineId: 'air-cargo',
+          originAirportId: 'AAA',
+          destinationAirportId: 'BBB',
+          serviceMode: 'cargo',
+          capacityTons: 50,
+          demandTons: 25,
+          carriedTons: 25,
+          spilledTons: 0,
+          loadFactor: 0.5,
+        },
+        {
+          cargoEdgeId: 'f-rev-1',
+          airlineId: 'air-cargo',
+          originAirportId: 'BBB',
+          destinationAirportId: 'AAA',
+          serviceMode: 'cargo',
+          capacityTons: 60,
+          demandTons: 68,
+          carriedTons: 60,
+          spilledTons: 8,
+          loadFactor: 1.0,
+        },
+        {
+          cargoEdgeId: 'f-rev-2',
+          airlineId: 'air-cargo',
+          originAirportId: 'BBB',
+          destinationAirportId: 'AAA',
+          serviceMode: 'cargo',
+          capacityTons: 40,
+          demandTons: 40,
+          carriedTons: 40,
+          spilledTons: 0,
+          loadFactor: 1.0,
+        },
+      ]);
+
+      const vm = buildGlobeViewModel(world, snapshot, 1, cargoSnapshot);
+      const corridor = vm.routesById['air-cargo|AAA|BBB'];
+      expect(corridor).toBeDefined();
+      if (corridor === undefined) {
+        return;
+      }
+
+      expect(corridor.cabinMask).toBe(0);
+      expect(corridor.seatsOffered).toBe(0);
+      expect(corridor.passengersBoarded).toBe(0);
+      expect(corridor.loadFactor).toBe(0);
+      expect(corridor.spilledDemand).toBe(0);
+      expect(corridor.cabins).toEqual({});
+      expect(corridor.forwardLeg?.flightEdgeIds).toEqual([]);
+      expect(corridor.reverseLeg?.flightEdgeIds).toEqual([]);
+      expect(corridor.forwardLeg?.cargoLoadFactor).toBeCloseTo(0.5, 12);
+      expect(corridor.reverseLeg?.cargoLoadFactor).toBeCloseTo(1.0, 12);
+      expect(corridor.cargoCarriedTons).toBeCloseTo(150, 12);
+      expect(corridor.cargoCapacityTons).toBeCloseTo(200, 12);
+      expect(corridor.cargoSpilledTons).toBeCloseTo(8, 12);
+      expect(corridor.cargoLoadFactor).toBeCloseTo(1.0, 12);
+      expect(corridor.colorHex).toBe(ROUTE_COLOR_SPILL_HEX);
+
+      expect(vm.airlineIds).toEqual(['air-1', 'air-2', 'air-3', 'air-cargo']);
+      expect(vm.airlinesById['air-cargo']).toEqual({
+        id: 'air-cargo',
+        name: 'air-cargo',
+        iataCode: 'AI',
+        colorHex: 0x94a3b8,
+      });
+
+      expect(vm.airportsById['AAA']?.routeCount).toBe(4);
+      expect(vm.airportsById['AAA']?.airlineIds).toEqual(['air-1', 'air-2', 'air-cargo']);
+      expect(vm.airportsById['BBB']?.routeCount).toBe(4);
+      expect(vm.airportsById['BBB']?.airlineIds).toEqual(['air-1', 'air-2', 'air-3', 'air-cargo']);
+
+      expect(vm.routesById['air-1|AAA|BBB']?.laneRank).toBe(-1);
+      expect(vm.routesById['air-2|AAA|BBB']?.laneRank).toBe(0);
+      expect(vm.routesById['air-cargo|AAA|BBB']?.laneRank).toBe(1);
+    });
+
+    it('filters inactive cargo endpoints, warns on coincident endpoints, and excludes unregistered airlines', () => {
+      const world = makeFixtureWorld();
+      const snapshot = makeFixtureSnapshot();
+      const cargoSnapshot = makeCargoSnapshot([
+        {
+          cargoEdgeId: 'c-inactive',
+          airlineId: 'ghost-inactive',
+          originAirportId: 'AAA',
+          destinationAirportId: 'OFF',
+          serviceMode: 'cargo',
+          capacityTons: 50,
+          demandTons: 10,
+          carriedTons: 10,
+          spilledTons: 0,
+          loadFactor: 0.2,
+        },
+        {
+          cargoEdgeId: 'c-coincident',
+          airlineId: 'ghost-coincident',
+          originAirportId: 'AAA',
+          destinationAirportId: 'COI',
+          serviceMode: 'cargo',
+          capacityTons: 50,
+          demandTons: 10,
+          carriedTons: 10,
+          spilledTons: 0,
+          loadFactor: 0.2,
+        },
+      ]);
+
+      const vm = buildGlobeViewModel(world, snapshot, 1, cargoSnapshot);
+      expect(vm.warnings).toContain(
+        'Route c-coincident has coincident endpoints and was omitted from the map.',
+      );
+      expect(vm.airlineIds).not.toContain('ghost-inactive');
+      expect(vm.airlineIds).not.toContain('ghost-coincident');
+      expect(vm.airlinesById['ghost-inactive']).toBeUndefined();
+      expect(vm.airlinesById['ghost-coincident']).toBeUndefined();
+      expect(vm.routesById['ghost-inactive|AAA|OFF']).toBeUndefined();
+      expect(vm.routesById['ghost-coincident|AAA|COI']).toBeUndefined();
+    });
+
+    it('handles cargo visibility under cabinClass and spillOnly filters', () => {
+      const world = makeFixtureWorld();
+      const snapshot = makeFixtureSnapshot();
+      const cargoSnapshot = makeCargoSnapshot([
+        {
+          cargoEdgeId: 'f-clean',
+          airlineId: 'cargo-clean',
+          originAirportId: 'BBB',
+          destinationAirportId: 'CCC',
+          serviceMode: 'cargo',
+          capacityTons: 100,
+          demandTons: 40,
+          carriedTons: 40,
+          spilledTons: 0,
+          loadFactor: 0.4,
+        },
+        {
+          cargoEdgeId: 'f-spill',
+          airlineId: 'cargo-spill',
+          originAirportId: 'AAA',
+          destinationAirportId: 'HUB',
+          serviceMode: 'cargo',
+          capacityTons: 100,
+          demandTons: 110,
+          carriedTons: 100,
+          spilledTons: 10,
+          loadFactor: 1.0,
+        },
+        {
+          cargoEdgeId: 'm-cargo-spill',
+          airlineId: 'air-2',
+          originAirportId: 'BBB',
+          destinationAirportId: 'AAA',
+          serviceMode: 'both',
+          capacityTons: 20,
+          demandTons: 24,
+          carriedTons: 20,
+          spilledTons: 4,
+          loadFactor: 1.0,
+        },
+      ]);
+
+      const vm = buildGlobeViewModel(world, snapshot, 1, cargoSnapshot);
+      const cleanFreighter = vm.routesById['cargo-clean|BBB|CCC'];
+      const spillFreighter = vm.routesById['cargo-spill|AAA|HUB'];
+      const mixedCargoSpill = vm.routesById['air-2|AAA|BBB'];
+      const paxSpillOnly = vm.routesById['air-1|AAA|BBB'];
+      expect(cleanFreighter).toBeDefined();
+      expect(spillFreighter).toBeDefined();
+      expect(mixedCargoSpill).toBeDefined();
+      expect(paxSpillOnly).toBeDefined();
+      if (
+        cleanFreighter === undefined ||
+        spillFreighter === undefined ||
+        mixedCargoSpill === undefined ||
+        paxSpillOnly === undefined
+      ) {
+        return;
+      }
+
+      expect(isRouteVisible(cleanFreighter, ALL_NO_SPILL)).toBe(true);
+      expect(isRouteVisible(cleanFreighter, ALL_SPILL_ONLY)).toBe(false);
+      expect(isRouteVisible(cleanFreighter, ECON_NO_SPILL)).toBe(false);
+      expect(isRouteVisible(cleanFreighter, ECON_SPILL_ONLY)).toBe(false);
+
+      expect(isRouteVisible(spillFreighter, ALL_NO_SPILL)).toBe(true);
+      expect(isRouteVisible(spillFreighter, ALL_SPILL_ONLY)).toBe(true);
+      expect(isRouteVisible(spillFreighter, ECON_NO_SPILL)).toBe(false);
+      expect(isRouteVisible(spillFreighter, ECON_SPILL_ONLY)).toBe(false);
+
+      expect(isRouteVisible(mixedCargoSpill, ALL_SPILL_ONLY)).toBe(true);
+      expect(isRouteVisible(mixedCargoSpill, ECON_SPILL_ONLY)).toBe(false);
+
+      expect(isRouteVisible(paxSpillOnly, ALL_SPILL_ONLY)).toBe(true);
+      expect(isRouteVisible(paxSpillOnly, ECON_SPILL_ONLY)).toBe(true);
+    });
+
+    it('is bit-identical under permutations of cargoSnapshot.flightCargos', () => {
+      const world = makeFixtureWorld();
+      const snapshot = makeFixtureSnapshot();
+      const cargos: readonly FlightCargoSnapshot[] = [
+        {
+          cargoEdgeId: 'c-1',
+          airlineId: 'air-cargo-b',
+          originAirportId: 'AAA',
+          destinationAirportId: 'BBB',
+          serviceMode: 'cargo',
+          capacityTons: 60,
+          demandTons: 55,
+          carriedTons: 55,
+          spilledTons: 0,
+          loadFactor: 55 / 60,
+        },
+        {
+          cargoEdgeId: 'c-2',
+          airlineId: 'air-cargo-a',
+          originAirportId: 'BBB',
+          destinationAirportId: 'AAA',
+          serviceMode: 'cargo',
+          capacityTons: 40,
+          demandTons: 48,
+          carriedTons: 40,
+          spilledTons: 8,
+          loadFactor: 1.0,
+        },
+        {
+          cargoEdgeId: 'c-3',
+          airlineId: 'air-cargo-a',
+          originAirportId: 'AAA',
+          destinationAirportId: 'COI',
+          serviceMode: 'cargo',
+          capacityTons: 10,
+          demandTons: 10,
+          carriedTons: 10,
+          spilledTons: 0,
+          loadFactor: 1.0,
+        },
+        {
+          cargoEdgeId: 'c-4',
+          airlineId: 'air-1',
+          originAirportId: 'AAA',
+          destinationAirportId: 'COI',
+          serviceMode: 'both',
+          capacityTons: 5,
+          demandTons: 5,
+          carriedTons: 5,
+          spilledTons: 0,
+          loadFactor: 1.0,
+        },
+        {
+          cargoEdgeId: 'c-5',
+          airlineId: 'air-1',
+          originAirportId: 'AAA',
+          destinationAirportId: 'BBB',
+          serviceMode: 'both',
+          capacityTons: 25,
+          demandTons: 12.5,
+          carriedTons: 12.5,
+          spilledTons: 0,
+          loadFactor: 0.5,
+        },
+        {
+          cargoEdgeId: 'c-6',
+          airlineId: 'air-cargo-a',
+          originAirportId: 'AAA',
+          destinationAirportId: 'BBB',
+          serviceMode: 'cargo',
+          capacityTons: 80,
+          demandTons: 70,
+          carriedTons: 70,
+          spilledTons: 0,
+          loadFactor: 0.875,
+        },
+        {
+          cargoEdgeId: 'c-7',
+          airlineId: 'air-cargo-b',
+          originAirportId: 'AAA',
+          destinationAirportId: 'BBB',
+          serviceMode: 'cargo',
+          capacityTons: 30,
+          demandTons: 33,
+          carriedTons: 30,
+          spilledTons: 3,
+          loadFactor: 1.0,
+        },
+      ];
+
+      const base = JSON.stringify(
+        buildGlobeViewModel(world, snapshot, 1, makeCargoSnapshot(cargos)),
+      );
+      const reversed = JSON.stringify(
+        buildGlobeViewModel(world, snapshot, 1, makeCargoSnapshot([...cargos].reverse())),
+      );
+      const rotated = JSON.stringify(
+        buildGlobeViewModel(world, snapshot, 1, makeCargoSnapshot(rotateArray(cargos, 3))),
+      );
+
+      expect(reversed).toBe(base);
+      expect(rotated).toBe(base);
+    });
+
+    it('merges single-leg cargo onto a bidirectional passenger corridor without touching the opposite leg or passenger fields', () => {
+      const baseWorld = makeFixtureWorld();
+      const baseSnapshot = makeFixtureSnapshot();
+      const world: ResolvedWorld = {
+        ...baseWorld,
+        demandInput: {
+          ...baseWorld.demandInput,
+          flightEdges: [
+            {
+              id: 'e-fwd',
+              airlineId: 'air-1',
+              originAirportId: 'AAA',
+              destinationAirportId: 'BBB',
+              frequencyPerTurn: 10,
+              flightMinutes: 580,
+              reliability: 0.92,
+              groundQuality: 0.8,
+              cabins: [{ cabin: 'economy', seatsOffered: 100, fare: 400, quality: 0.6 }],
+            },
+            {
+              id: 'e-rev',
+              airlineId: 'air-1',
+              originAirportId: 'BBB',
+              destinationAirportId: 'AAA',
+              frequencyPerTurn: 10,
+              flightMinutes: 585,
+              reliability: 0.92,
+              groundQuality: 0.8,
+              cabins: [{ cabin: 'economy', seatsOffered: 200, fare: 420, quality: 0.6 }],
+            },
+          ],
+        },
+      };
+      const snapshot: DemandSnapshot = {
+        ...baseSnapshot,
+        flightCabins: [
+          {
+            flightEdgeId: 'e-fwd',
+            airlineId: 'air-1',
+            originAirportId: 'AAA',
+            destinationAirportId: 'BBB',
+            cabin: 'economy',
+            seatsOffered: 100,
+            passengersBoarded: 80,
+            localPassengers: 80,
+            connectingPassengers: 0,
+            roundTripPassengers: 60,
+            oneWayPassengers: 20,
+            passengersBySegment: { budget: 30, leisure: 40, business: 10, first: 0 },
+            loadFactor: 0.8,
+            revenue: 32_000,
+            spilledDemand: 0,
+          },
+          {
+            flightEdgeId: 'e-rev',
+            airlineId: 'air-1',
+            originAirportId: 'BBB',
+            destinationAirportId: 'AAA',
+            cabin: 'economy',
+            seatsOffered: 200,
+            passengersBoarded: 100,
+            localPassengers: 100,
+            connectingPassengers: 0,
+            roundTripPassengers: 80,
+            oneWayPassengers: 20,
+            passengersBySegment: { budget: 40, leisure: 50, business: 10, first: 0 },
+            loadFactor: 0.5,
+            revenue: 42_000,
+            spilledDemand: 0,
+          },
+        ],
+      };
+
+      const baseVm = buildGlobeViewModel(world, snapshot, 1);
+      const baseCorridor = baseVm.routesById['air-1|AAA|BBB'];
+      expect(baseCorridor).toBeDefined();
+      if (baseCorridor === undefined) {
+        return;
+      }
+
+      const vm = buildGlobeViewModel(
+        world,
+        snapshot,
+        1,
+        makeCargoSnapshot([
+          {
+            cargoEdgeId: 'c-fwd-only',
+            airlineId: 'air-1',
+            originAirportId: 'AAA',
+            destinationAirportId: 'BBB',
+            serviceMode: 'both',
+            capacityTons: 40,
+            demandTons: 46,
+            carriedTons: 40,
+            spilledTons: 6,
+            loadFactor: 1.0,
+          },
+          {
+            cargoEdgeId: 'c-self-loop',
+            airlineId: 'ghost-self',
+            originAirportId: 'AAA',
+            destinationAirportId: 'AAA',
+            serviceMode: 'cargo',
+            capacityTons: 20,
+            demandTons: 10,
+            carriedTons: 10,
+            spilledTons: 0,
+            loadFactor: 0.5,
+          },
+        ]),
+      );
+
+      expect(vm.warnings).toContain(
+        'Route c-self-loop has coincident endpoints and was omitted from the map.',
+      );
+      expect(vm.airlineIds).not.toContain('ghost-self');
+
+      const corridor = vm.routesById['air-1|AAA|BBB'];
+      expect(corridor).toBeDefined();
+      if (corridor === undefined) {
+        return;
+      }
+      expect(corridor.loadFactor).toBe(baseCorridor.loadFactor);
+      expect(corridor.colorHex).toBe(baseCorridor.colorHex);
+      expect(corridor.seatsOffered).toBe(baseCorridor.seatsOffered);
+      expect(corridor.passengersBoarded).toBe(baseCorridor.passengersBoarded);
+      expect(corridor.forwardLeg?.cargoCarriedTons).toBe(40);
+      expect(corridor.forwardLeg?.cargoCapacityTons).toBe(40);
+      expect(corridor.forwardLeg?.cargoSpilledTons).toBe(6);
+      expect(corridor.forwardLeg?.cargoLoadFactor).toBe(1.0);
+      expect(corridor.reverseLeg).not.toBeNull();
+      if (corridor.reverseLeg !== null) {
+        expect(Object.prototype.hasOwnProperty.call(corridor.reverseLeg, 'cargoCarriedTons')).toBe(
+          false,
+        );
+      }
+      expect(corridor.cargoCarriedTons).toBe(40);
+      expect(corridor.cargoCapacityTons).toBe(40);
+      expect(corridor.cargoSpilledTons).toBe(6);
+      expect(corridor.cargoLoadFactor).toBe(1.0);
+    });
   });
 });
