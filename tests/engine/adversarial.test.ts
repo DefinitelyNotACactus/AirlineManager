@@ -4,6 +4,7 @@ import {
   DEFAULT_SCENARIO_ID,
   EMPTY_WORLD_DELTA,
   advanceTurn,
+  createEmptyFleetState,
   createEmptyWorldDelta,
   createInitialState,
   nextRandom,
@@ -143,6 +144,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
+        fleet: createEmptyFleetState(),
       });
       assertValidUint32(state.seed);
       assertValidUint32(state.rngState);
@@ -177,6 +179,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
       datasetVersion: DEFAULT_DATASET_VERSION,
       scenarioId: DEFAULT_SCENARIO_ID,
       worldDelta: createEmptyWorldDelta(),
+      fleet: createEmptyFleetState(),
     });
     expect(snapshots[10]?.turn).toBe(10);
   });
@@ -190,6 +193,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
+        fleet: createEmptyFleetState(),
       }),
       Object.freeze({
         seed: 7,
@@ -198,6 +202,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
+        fleet: createEmptyFleetState(),
       }),
       Object.freeze({
         seed: 7,
@@ -206,6 +211,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
+        fleet: createEmptyFleetState(),
       }),
       Object.freeze({
         seed: 7,
@@ -214,6 +220,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
+        fleet: createEmptyFleetState(),
       }),
       Object.freeze({
         seed: 7,
@@ -222,6 +229,7 @@ describe('createInitialState and advanceTurn adversarial checks', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
+        fleet: createEmptyFleetState(),
       }),
     ];
 

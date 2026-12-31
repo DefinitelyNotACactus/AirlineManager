@@ -68,11 +68,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T9: Wire SimulationState fleet ownership, advanceTurn integration, and in-place v2 persistence schema
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/engine/state.ts`, `src/engine/turn.ts`, `src/engine/index.ts`, `src/persistence/schema.ts`, `src/persistence/index.ts`, `tests/engine/turn.test.ts`, `tests/engine/adversarial.test.ts`, `tests/persistence/storage.test.ts`, `tests/persistence/migrations.test.ts`, `tests/persistence/adversarial.test.ts`
 - **Covers:** R8, AC8
 - **Done When:** `SimulationState` owns `fleet: FleetState` initialized by `createEmptyFleetState()` in `createInitialState`; `advanceTurn(state, fleetContext?)` immutably advances fleet when `fleetContext` is supplied and preserves `state.fleet` when omitted; `src/persistence/schema.ts` validates `fleet` in place at `CURRENT_SCHEMA_VERSION = 2` with `z.strictObject`, `FORBIDDEN_RECORD_KEYS` rejection, unique ID checks, field/fare safe-integer bounds, and bounded caps (`5_000` airframes, `1_000` templates, `10_000` assignments, `500` backlog models) without adding save migrations; engine and adversarial persistence tests pass at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `SimulationState.fleet` (`state.ts`, 100%/100%), optional `fleetContext` on `advanceTurn` (`turn.ts`, 100%/100%), and in-place v2 `fleetStateSchema` + cap constants (`schema.ts`, re-exported via `src/persistence/index.ts`, no migrations). Verifier added comprehensive adversarial persistence tests (`30/30` passing in `tests/persistence/adversarial.test.ts`), 0 blockers, 3 nits.
 
 ## T10: Add renderer cargo corridor view-model parity and run full verification
 

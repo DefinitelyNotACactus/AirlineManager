@@ -3,10 +3,11 @@ import {
   DEFAULT_DATASET_VERSION,
   DEFAULT_SCENARIO_ID,
   advanceTurn,
+  createEmptyFleetState,
   createEmptyWorldDelta,
   createInitialState,
 } from '@/engine';
-import type { CampaignWorldDelta, SimulationState } from '@/engine';
+import type { CampaignWorldDelta, FleetState, SimulationState } from '@/engine';
 import {
   CURRENT_SCHEMA_VERSION,
   MAX_UINT32,
@@ -121,18 +122,160 @@ function makeRichWorldDelta(): CampaignWorldDelta {
   };
 }
 
+function makeRichFleetState(): FleetState {
+  return {
+    nextAirframeSeq: 5,
+    airframes: [
+      {
+        airframeId: 'af-000001',
+        modelId: 'a320neo',
+        ownerId: 'airline-a',
+        ownershipType: 'owned',
+        status: 'on_order',
+        orderTurn: 2,
+        deliveryTurn: 8,
+        ageTurns: 0,
+        flightHours: 0,
+        condition: 1,
+        cabinTemplateId: 'tpl-wide',
+      },
+      {
+        airframeId: 'af-000002',
+        modelId: 'b787_9',
+        ownerId: 'airline-a',
+        ownershipType: 'owned',
+        status: 'active',
+        orderTurn: 0,
+        deliveryTurn: 6,
+        ageTurns: 24,
+        flightHours: 8400.5,
+        condition: 0.91,
+        cabinTemplateId: 'tpl-wide',
+      },
+      {
+        airframeId: 'af-000003',
+        modelId: 'b777f',
+        ownerId: 'airline-a',
+        ownershipType: 'owned',
+        status: 'stored',
+        orderTurn: 0,
+        deliveryTurn: 4,
+        ageTurns: 60,
+        flightHours: 22100,
+        condition: 0.72,
+        cabinTemplateId: null,
+      },
+      {
+        airframeId: 'af-000004',
+        modelId: 'c919',
+        ownerId: 'airline-a',
+        ownershipType: 'owned',
+        status: 'retired',
+        orderTurn: 0,
+        deliveryTurn: 0,
+        ageTurns: 300,
+        flightHours: 65000,
+        condition: 0.24,
+        cabinTemplateId: null,
+      },
+    ],
+    cabinTemplates: [
+      {
+        templateId: 'tpl-wide',
+        airlineId: 'airline-a',
+        modelId: 'b787_9',
+        name: 'Long-Haul Flagship',
+        sections: [
+          {
+            cabin: 'first',
+            lengthShare: 0.12,
+            abreastLayout: '1-1-1',
+            pitchIn: 78,
+            seatType: 'suite',
+            amenities: { wifi: true, power: true, ife: true },
+          },
+          {
+            cabin: 'business',
+            lengthShare: 0.25,
+            abreastLayout: '1-2-1',
+            pitchIn: 48,
+            seatType: 'lie_flat',
+            amenities: { wifi: true, power: true, ife: true },
+          },
+          {
+            cabin: 'premium_economy',
+            lengthShare: 0.18,
+            abreastLayout: '2-3-2',
+            pitchIn: 38,
+            seatType: 'recliner',
+            amenities: { wifi: true, power: true, ife: false },
+          },
+          {
+            cabin: 'economy',
+            lengthShare: 0.45,
+            abreastLayout: '3-3-3',
+            pitchIn: 31,
+            seatType: 'standard',
+            amenities: { wifi: false, power: true, ife: true },
+          },
+        ],
+      },
+    ],
+    manufacturerBacklog: {
+      a320neo: { queuedUnits: 12 },
+      b787_9: { queuedUnits: 0 },
+    },
+    routeAssignments: [
+      {
+        assignmentId: 'rt-pax',
+        airframeId: 'af-000002',
+        airlineId: 'airline-a',
+        originAirportId: 'lhr',
+        destinationAirportId: 'jfk',
+        serviceMode: 'passenger',
+        frequencyPerTurn: 14,
+        fares: { economy: 650, premium_economy: 1200, business: 3400, first: 7200 },
+        groundQuality: 0.88,
+      },
+      {
+        assignmentId: 'rt-cargo',
+        airframeId: 'af-000003',
+        airlineId: 'airline-a',
+        originAirportId: 'fra',
+        destinationAirportId: 'hkg',
+        serviceMode: 'cargo',
+        frequencyPerTurn: 8.5,
+        fares: {},
+        groundQuality: 0.75,
+      },
+      {
+        assignmentId: 'rt-both',
+        airframeId: 'af-000002',
+        airlineId: 'airline-a',
+        originAirportId: 'lhr',
+        destinationAirportId: 'sin',
+        serviceMode: 'both',
+        frequencyPerTurn: 6,
+        fares: { economy: 900, business: 4200 },
+        groundQuality: 0.92,
+      },
+    ],
+  };
+}
+
 describe('serializeSave and deserializeSave', () => {
-  it('round-trips valid v2 simulation states including numeric boundaries and full world deltas', () => {
+  it('round-trips valid v2 simulation states including numeric boundaries, world deltas, and rich fleet state', () => {
     const progressed = advanceTurn(advanceTurn(createInitialState(2025)));
-    const withWorldDelta = createInitialState(555, {
+    const withWorldDeltaAndFleet = createInitialState(555, {
       datasetVersion: 'world-custom-2027.01',
       scenarioId: 'default',
       worldDelta: makeRichWorldDelta(),
+      fleet: makeRichFleetState(),
     });
     const states: SimulationState[] = [
       createInitialState(0),
       progressed,
-      withWorldDelta,
+      withWorldDeltaAndFleet,
       {
         seed: MAX_UINT32,
         rngState: MAX_UINT32,
@@ -140,6 +283,7 @@ describe('serializeSave and deserializeSave', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
+        fleet: createEmptyFleetState(),
       },
     ];
 
@@ -193,6 +337,7 @@ describe('serializeSave and deserializeSave', () => {
       datasetVersion: DEFAULT_DATASET_VERSION,
       scenarioId: DEFAULT_SCENARIO_ID,
       worldDelta: createEmptyWorldDelta(),
+      fleet: createEmptyFleetState(),
     };
     const invalidPayloads = [
       { schemaVersion: 2, state: { ...baseState, turn: -1.5 } },
@@ -273,6 +418,7 @@ describe('loadSave, saveGame, and clearSave', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
+        fleet: createEmptyFleetState(),
       },
       storage,
     );

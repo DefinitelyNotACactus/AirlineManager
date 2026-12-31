@@ -3,19 +3,25 @@ import {
   DEFAULT_DATASET_VERSION,
   DEFAULT_SCENARIO_ID,
   advanceTurn,
+  createEmptyFleetState,
   createEmptyWorldDelta,
   createInitialState,
 } from '@/engine';
-import type { SimulationState } from '@/engine';
+import type { FleetState, SimulationState } from '@/engine';
 import {
   CURRENT_SCHEMA_VERSION,
+  MAX_BACKLOG_MODELS,
+  MAX_CABIN_TEMPLATES,
   MAX_DELTA_ENTRIES_PER_MAP,
+  MAX_FLEET_AIRFRAMES,
+  MAX_ROUTE_ASSIGNMENTS,
   MAX_TIMED_MODIFIERS,
   MAX_UINT32,
   SAVE_STORAGE_KEY,
   campaignWorldDeltaSchema,
   clearSave,
   deserializeSave,
+  fleetStateSchema,
   loadSave,
   migrateEnvelope,
   saveGame,
@@ -143,6 +149,7 @@ describe('deserializeSave adversarial payload checks', () => {
       datasetVersion: DEFAULT_DATASET_VERSION,
       scenarioId: DEFAULT_SCENARIO_ID,
       worldDelta: createEmptyWorldDelta(),
+      fleet: createEmptyFleetState(),
     };
     const invalidPayloads: ReadonlyArray<unknown> = [
       { schemaVersion: 2, state: { ...baseState, turn: -1.5 } },
@@ -177,6 +184,17 @@ describe('deserializeSave adversarial payload checks', () => {
       { schemaVersion: 2, state: 'invalid' },
       { schemaVersion: 2, state: { ...baseState, extra: 'nope' } },
       { schemaVersion: 2, state: baseState, unexpectedKey: 123 },
+      {
+        schemaVersion: 2,
+        state: {
+          seed: 0,
+          rngState: 0,
+          turn: 0,
+          datasetVersion: DEFAULT_DATASET_VERSION,
+          scenarioId: DEFAULT_SCENARIO_ID,
+          worldDelta: createEmptyWorldDelta(),
+        },
+      },
     ];
 
     for (const payload of invalidPayloads) {
@@ -188,7 +206,7 @@ describe('deserializeSave adversarial payload checks', () => {
     }
 
     const protoJson =
-      '{"schemaVersion":2,"state":{"seed":0,"rngState":0,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]}},"__proto__":{"polluted":true}}';
+      '{"schemaVersion":2,"state":{"seed":0,"rngState":0,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[]}},"__proto__":{"polluted":true}}';
     const protoResult = deserializeSave(protoJson);
     expect(protoResult.ok).toBe(false);
     if (!protoResult.ok) {
@@ -230,6 +248,7 @@ describe('deserializeSave adversarial payload checks', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
+        fleet: createEmptyFleetState(),
       },
       {
         seed: MAX_UINT32,
@@ -238,6 +257,7 @@ describe('deserializeSave adversarial payload checks', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
+        fleet: createEmptyFleetState(),
       },
       {
         seed: 0,
@@ -246,6 +266,7 @@ describe('deserializeSave adversarial payload checks', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
+        fleet: createEmptyFleetState(),
       },
       {
         seed: MAX_UINT32,
@@ -254,6 +275,7 @@ describe('deserializeSave adversarial payload checks', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: createEmptyWorldDelta(),
+        fleet: createEmptyFleetState(),
       },
     ];
 
@@ -275,6 +297,7 @@ describe('campaignWorldDeltaSchema adversarial rejection', () => {
         datasetVersion: DEFAULT_DATASET_VERSION,
         scenarioId: DEFAULT_SCENARIO_ID,
         worldDelta: delta,
+        fleet: createEmptyFleetState(),
       },
     });
   }
@@ -323,8 +346,8 @@ describe('campaignWorldDeltaSchema adversarial rejection', () => {
     }
 
     const protoDeltaJsons = [
-      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{"__proto__":{"populationMul":2}},"airports":{},"bridges":{},"affinities":{},"modifiers":[]}}}',
-      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{"__proto__":{"maxRunwayFt":9000}},"bridges":{},"affinities":{},"modifiers":[]}}}',
+      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{"__proto__":{"populationMul":2}},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[]}}}',
+      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{"__proto__":{"maxRunwayFt":9000}},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[]}}}',
     ];
     for (const json of protoDeltaJsons) {
       const result = deserializeSave(json);
@@ -648,6 +671,7 @@ describe('migrateEnvelope adversarial edge cases', () => {
           datasetVersion: DEFAULT_DATASET_VERSION,
           scenarioId: DEFAULT_SCENARIO_ID,
           worldDelta: createEmptyWorldDelta(),
+          fleet: createEmptyFleetState(),
         },
       },
     );
@@ -664,6 +688,7 @@ describe('migrateEnvelope adversarial edge cases', () => {
           datasetVersion: DEFAULT_DATASET_VERSION,
           scenarioId: DEFAULT_SCENARIO_ID,
           worldDelta: createEmptyWorldDelta(),
+          fleet: createEmptyFleetState(),
         },
       });
     }
@@ -1306,5 +1331,611 @@ describe('storage adapter adversarial edge cases', () => {
     if (!saveInvalidResult.ok) {
       assertCalmPlayerMessage(saveInvalidResult.message);
     }
+  });
+});
+
+describe('fleetStateSchema adversarial rejection', () => {
+  function wrapFleet(fleet: unknown): string {
+    return JSON.stringify({
+      schemaVersion: 2,
+      state: {
+        seed: 1,
+        rngState: 1,
+        turn: 0,
+        datasetVersion: DEFAULT_DATASET_VERSION,
+        scenarioId: DEFAULT_SCENARIO_ID,
+        worldDelta: createEmptyWorldDelta(),
+        fleet,
+      },
+    });
+  }
+
+  function makeValidAirframe(id = 'af-000001') {
+    return {
+      airframeId: id,
+      modelId: 'a320neo',
+      ownerId: 'airline-a',
+      ownershipType: 'owned' as const,
+      status: 'active' as const,
+      orderTurn: 2,
+      deliveryTurn: 5,
+      ageTurns: 10,
+      flightHours: 1200,
+      condition: 0.9,
+      cabinTemplateId: 'tpl-1',
+    };
+  }
+
+  function makeValidTemplate(id = 'tpl-1') {
+    return {
+      templateId: id,
+      airlineId: 'airline-a',
+      modelId: 'a320neo',
+      name: 'Standard Layout',
+      sections: [
+        {
+          cabin: 'economy' as const,
+          lengthShare: 1,
+          abreastLayout: '3-3',
+          pitchIn: 30,
+          seatType: 'standard' as const,
+          amenities: { wifi: true, power: false, ife: true },
+        },
+      ],
+    };
+  }
+
+  function makeValidAssignment(id = 'rt-1') {
+    return {
+      assignmentId: id,
+      airframeId: 'af-000001',
+      airlineId: 'airline-a',
+      originAirportId: 'lhr',
+      destinationAirportId: 'jfk',
+      serviceMode: 'passenger' as const,
+      frequencyPerTurn: 7,
+      fares: { economy: 500 },
+      groundQuality: 0.85,
+    };
+  }
+
+  it('rejects invalid airframes, duplicates, extra keys, and sequence bounds', () => {
+    const invalidFleets: ReadonlyArray<unknown> = [
+      { ...createEmptyFleetState(), nextAirframeSeq: 0 },
+      { ...createEmptyFleetState(), nextAirframeSeq: -1 },
+      { ...createEmptyFleetState(), nextAirframeSeq: 1.5 },
+      { ...createEmptyFleetState(), extra: true },
+      { ...createEmptyFleetState(), airframes: [{ ...makeValidAirframe(), extra: true }] },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), orderTurn: 6, deliveryTurn: 5 }],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [makeValidAirframe('af-1'), makeValidAirframe('af-1')],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), ownershipType: 'leased' }],
+      },
+      { ...createEmptyFleetState(), airframes: [{ ...makeValidAirframe(), status: 'scrapped' }] },
+      { ...createEmptyFleetState(), airframes: [{ ...makeValidAirframe(), condition: -0.01 }] },
+      { ...createEmptyFleetState(), airframes: [{ ...makeValidAirframe(), condition: 1.01 }] },
+      { ...createEmptyFleetState(), airframes: [{ ...makeValidAirframe(), flightHours: -1 }] },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), flightHours: Number.POSITIVE_INFINITY }],
+      },
+      { ...createEmptyFleetState(), airframes: [{ ...makeValidAirframe(), ageTurns: 1.5 }] },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), cabinTemplateId: '__proto__' }],
+      },
+    ];
+
+    for (const fleet of invalidFleets) {
+      expect(fleetStateSchema.safeParse(fleet).success).toBe(false);
+      const result = deserializeSave(wrapFleet(fleet));
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        assertCalmPlayerMessage(result.message);
+      }
+    }
+  });
+
+  it('rejects invalid cabin templates, malformed layouts, mealService, and duplicate cabins', () => {
+    const baseSection = {
+      cabin: 'economy' as const,
+      lengthShare: 1,
+      abreastLayout: '3-3',
+      pitchIn: 30,
+      seatType: 'standard' as const,
+      amenities: { wifi: true, power: false, ife: true },
+    };
+    const invalidFleets: ReadonlyArray<unknown> = [
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [makeValidTemplate('tpl-1'), makeValidTemplate('tpl-1')],
+      },
+      { ...createEmptyFleetState(), cabinTemplates: [{ ...makeValidTemplate(), name: '   ' }] },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [{ ...makeValidTemplate(), name: 'x'.repeat(129) }],
+      },
+      { ...createEmptyFleetState(), cabinTemplates: [{ ...makeValidTemplate(), sections: [] }] },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          {
+            ...makeValidTemplate(),
+            sections: [
+              { ...baseSection, cabin: 'economy', lengthShare: 0.2 },
+              { ...baseSection, cabin: 'premium_economy', lengthShare: 0.2 },
+              { ...baseSection, cabin: 'business', lengthShare: 0.2 },
+              { ...baseSection, cabin: 'first', lengthShare: 0.2 },
+              { ...baseSection, cabin: 'economy', lengthShare: 0.2 },
+            ],
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          {
+            ...makeValidTemplate(),
+            sections: [
+              { ...baseSection, cabin: 'economy', lengthShare: 0.5 },
+              { ...baseSection, cabin: 'economy', lengthShare: 0.5 },
+            ],
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          {
+            ...makeValidTemplate(),
+            sections: [
+              { ...baseSection, cabin: 'economy', lengthShare: 0.6 },
+              { ...baseSection, cabin: 'business', lengthShare: 0.4001 },
+            ],
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          { ...makeValidTemplate(), sections: [{ ...baseSection, abreastLayout: '0-3' }] },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          { ...makeValidTemplate(), sections: [{ ...baseSection, abreastLayout: '3--3' }] },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          {
+            ...makeValidTemplate(),
+            sections: [{ ...baseSection, abreastLayout: '1-'.repeat(17) + '1' }],
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [{ ...makeValidTemplate(), sections: [{ ...baseSection, pitchIn: 0 }] }],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          {
+            ...makeValidTemplate(),
+            sections: [
+              {
+                ...baseSection,
+                amenities: { wifi: true, power: true, ife: true, mealService: 'hot' },
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    for (const fleet of invalidFleets) {
+      expect(fleetStateSchema.safeParse(fleet).success).toBe(false);
+    }
+
+    const nearOneValid: FleetState = {
+      ...createEmptyFleetState(),
+      cabinTemplates: [
+        {
+          ...makeValidTemplate(),
+          sections: [
+            { ...baseSection, cabin: 'economy', lengthShare: 0.3 },
+            { ...baseSection, cabin: 'business', lengthShare: 0.7 },
+          ],
+        },
+      ],
+    };
+    expect(fleetStateSchema.safeParse(nearOneValid).success).toBe(true);
+  });
+
+  it('rejects invalid route assignments, fares, mealServiceByCabin, and forbidden keys', () => {
+    const invalidFleets: ReadonlyArray<unknown> = [
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [makeValidAssignment('rt-1'), makeValidAssignment('rt-1')],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), destinationAirportId: 'lhr' }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), frequencyPerTurn: 0 }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), groundQuality: 1.01 }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), fares: { economy: 0 } }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), fares: { economy: -10 } }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), fares: { economy: 99.5 } }],
+      },
+      { ...createEmptyFleetState(), routeAssignments: [{ ...makeValidAssignment(), fares: [] }] },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), fares: { constructor: 100 } }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), mealServiceByCabin: { economy: 'hot' } }],
+      },
+      { ...createEmptyFleetState(), manufacturerBacklog: [] },
+      { ...createEmptyFleetState(), manufacturerBacklog: { constructor: { queuedUnits: 1 } } },
+      { ...createEmptyFleetState(), manufacturerBacklog: { a320neo: { queuedUnits: -1 } } },
+      {
+        ...createEmptyFleetState(),
+        manufacturerBacklog: { a320neo: { queuedUnits: 1, extra: 2 } },
+      },
+    ];
+
+    for (const fleet of invalidFleets) {
+      expect(fleetStateSchema.safeParse(fleet).success).toBe(false);
+    }
+
+    const protoFleetJsons = [
+      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{"__proto__":{"queuedUnits":1}},"routeAssignments":[]}}}',
+      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[{"assignmentId":"rt-1","airframeId":"af-1","airlineId":"airline-a","originAirportId":"lhr","destinationAirportId":"jfk","serviceMode":"passenger","frequencyPerTurn":1,"fares":{"__proto__":{"polluted":true}},"groundQuality":0.5}]}}}',
+      '{"schemaVersion":2,"state":{"seed":1,"rngState":1,"turn":0,"datasetVersion":"v1","scenarioId":"default","worldDelta":{"regions":{},"airports":{},"bridges":{},"affinities":{},"modifiers":[]},"fleet":{"nextAirframeSeq":1,"airframes":[],"cabinTemplates":[],"manufacturerBacklog":{},"routeAssignments":[],"__proto__":{"polluted":true}}}}',
+    ];
+    for (const json of protoFleetJsons) {
+      const result = deserializeSave(json);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        assertCalmPlayerMessage(result.message);
+      }
+    }
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+  });
+
+  it('enforces bounded fleet collection caps', () => {
+    const oversizedBacklog: Record<string, { readonly queuedUnits: number }> = {};
+    for (let index = 0; index <= MAX_BACKLOG_MODELS; index += 1) {
+      oversizedBacklog[`m${String(index)}`] = { queuedUnits: 1 };
+    }
+    expect(
+      fleetStateSchema.safeParse({
+        ...createEmptyFleetState(),
+        manufacturerBacklog: oversizedBacklog,
+      }).success,
+    ).toBe(false);
+
+    const oversizedAirframes = Array.from({ length: MAX_FLEET_AIRFRAMES + 1 }, (_, index) =>
+      makeValidAirframe(`af-${String(index)}`),
+    );
+    expect(
+      fleetStateSchema.safeParse({
+        ...createEmptyFleetState(),
+        airframes: oversizedAirframes,
+      }).success,
+    ).toBe(false);
+
+    const oversizedTemplates = Array.from({ length: MAX_CABIN_TEMPLATES + 1 }, (_, index) =>
+      makeValidTemplate(`tpl-${String(index)}`),
+    );
+    expect(
+      fleetStateSchema.safeParse({
+        ...createEmptyFleetState(),
+        cabinTemplates: oversizedTemplates,
+      }).success,
+    ).toBe(false);
+
+    const oversizedAssignments = Array.from({ length: MAX_ROUTE_ASSIGNMENTS + 1 }, (_, index) =>
+      makeValidAssignment(`rt-${String(index)}`),
+    );
+    expect(
+      fleetStateSchema.safeParse({
+        ...createEmptyFleetState(),
+        routeAssignments: oversizedAssignments,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects non-finite, unsafe-integer, non-plain, unknown-key, and non-enumerable-proto fares and preserves exactOptionalPropertyTypes', () => {
+    class CustomFares {
+      public readonly economy = 500;
+    }
+
+    const nonEnumProtoFares: Record<string, unknown> = { economy: 500 };
+    Object.defineProperty(nonEnumProtoFares, '__proto__', {
+      value: { business: 900 },
+      enumerable: false,
+    });
+
+    const nonEnumProtoBacklog: Record<string, unknown> = { a320neo: { queuedUnits: 1 } };
+    Object.defineProperty(nonEnumProtoBacklog, '__proto__', {
+      value: { queuedUnits: 99 },
+      enumerable: false,
+    });
+
+    const invalidFaresValues: ReadonlyArray<unknown> = [
+      null,
+      42,
+      '500',
+      [],
+      new Date(),
+      new Map([['economy', 500]]),
+      new CustomFares(),
+      { super_first: 500 },
+      { economy: Number.NaN },
+      { economy: Number.POSITIVE_INFINITY },
+      { economy: Number.NEGATIVE_INFINITY },
+      { economy: Number.MAX_SAFE_INTEGER + 1 },
+      { first: 0 },
+      { business: -1 },
+      { premium_economy: 250.25 },
+      nonEnumProtoFares,
+    ];
+
+    for (const fares of invalidFaresValues) {
+      const candidate = {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), fares }],
+      };
+      expect(fleetStateSchema.safeParse(candidate).success).toBe(false);
+    }
+
+    expect(
+      fleetStateSchema.safeParse({
+        ...createEmptyFleetState(),
+        manufacturerBacklog: nonEnumProtoBacklog,
+      }).success,
+    ).toBe(false);
+
+    const nullProtoFares = Object.assign(Object.create(null) as Record<string, unknown>, {
+      economy: 500,
+    });
+    const nullProtoResult = fleetStateSchema.safeParse({
+      ...createEmptyFleetState(),
+      routeAssignments: [{ ...makeValidAssignment(), fares: nullProtoFares }],
+    });
+    expect(nullProtoResult.success).toBe(true);
+
+    const withUndefinedFares = fleetStateSchema.safeParse({
+      ...createEmptyFleetState(),
+      routeAssignments: [
+        {
+          ...makeValidAssignment(),
+          fares: { economy: 500, business: undefined },
+        },
+      ],
+    });
+    expect(withUndefinedFares.success).toBe(true);
+    if (withUndefinedFares.success) {
+      const parsedFares = withUndefinedFares.data.routeAssignments[0]?.fares;
+      expect(parsedFares).toEqual({ economy: 500 });
+      expect(Object.prototype.hasOwnProperty.call(parsedFares, 'business')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(parsedFares, 'premium_economy')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(parsedFares, 'first')).toBe(false);
+    }
+
+    const baseSection = {
+      cabin: 'economy' as const,
+      lengthShare: 1,
+      abreastLayout: '3-3',
+      pitchIn: 30,
+      seatType: 'standard' as const,
+      amenities: { wifi: true, power: false, ife: true },
+    };
+    const invalidSectionAndFieldFleets: ReadonlyArray<unknown> = [
+      { ...createEmptyFleetState(), nextAirframeSeq: Number.MAX_SAFE_INTEGER + 1 },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), condition: Number.NaN }],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), flightHours: Number.NaN }],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), orderTurn: -1 }],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), ageTurns: -1 }],
+      },
+      {
+        ...createEmptyFleetState(),
+        airframes: [{ ...makeValidAirframe(), cabinTemplateId: '' }],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          { ...makeValidTemplate(), sections: [{ ...baseSection, lengthShare: 0 }] },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          { ...makeValidTemplate(), sections: [{ ...baseSection, lengthShare: Number.NaN }] },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          {
+            ...makeValidTemplate(),
+            sections: [
+              { ...baseSection, cabin: 'economy', lengthShare: 0.5 },
+              { ...baseSection, cabin: 'business', lengthShare: 0.5 + 1e-8 },
+            ],
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          { ...makeValidTemplate(), sections: [{ ...baseSection, abreastLayout: '' }] },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          { ...makeValidTemplate(), sections: [{ ...baseSection, abreastLayout: '3-3 ' }] },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          { ...makeValidTemplate(), sections: [{ ...baseSection, abreastLayout: '03-3' }] },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          { ...makeValidTemplate(), sections: [{ ...baseSection, pitchIn: Number.NaN }] },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          {
+            ...makeValidTemplate(),
+            sections: [{ ...baseSection, pitchIn: Number.POSITIVE_INFINITY }],
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          {
+            ...makeValidTemplate(),
+            sections: [{ ...baseSection, amenities: { wifi: true, power: false } }],
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        cabinTemplates: [
+          {
+            ...makeValidTemplate(),
+            sections: [{ ...baseSection, amenities: { wifi: 'yes', power: false, ife: true } }],
+          },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), frequencyPerTurn: -1 }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), frequencyPerTurn: Number.NaN }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [
+          { ...makeValidAssignment(), frequencyPerTurn: Number.POSITIVE_INFINITY },
+        ],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), groundQuality: -0.01 }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), groundQuality: Number.NaN }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), serviceMode: 'charter' }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), originAirportId: '__proto__' }],
+      },
+      {
+        ...createEmptyFleetState(),
+        routeAssignments: [{ ...makeValidAssignment(), assignmentId: 'constructor' }],
+      },
+    ];
+
+    for (const fleet of invalidSectionAndFieldFleets) {
+      expect(fleetStateSchema.safeParse(fleet).success).toBe(false);
+    }
+
+    const validBoundaryFleet: FleetState = {
+      nextAirframeSeq: Number.MAX_SAFE_INTEGER,
+      airframes: [
+        {
+          ...makeValidAirframe(),
+          orderTurn: 0,
+          deliveryTurn: 0,
+          ageTurns: 0,
+          flightHours: 0,
+          condition: 0,
+          cabinTemplateId: null,
+        },
+        {
+          ...makeValidAirframe('af-000002'),
+          condition: 1,
+        },
+      ],
+      cabinTemplates: [
+        {
+          ...makeValidTemplate(),
+          name: '  A320 Standard  ',
+          sections: [
+            { ...baseSection, cabin: 'economy', lengthShare: 0.5 },
+            { ...baseSection, cabin: 'business', lengthShare: 0.5 + 5e-10 },
+          ],
+        },
+      ],
+      manufacturerBacklog: {},
+      routeAssignments: [
+        {
+          ...makeValidAssignment(),
+          groundQuality: 0,
+          fares: { first: Number.MAX_SAFE_INTEGER },
+        },
+        {
+          ...makeValidAssignment('rt-2'),
+          groundQuality: 1,
+          fares: {},
+        },
+      ],
+    };
+    expect(fleetStateSchema.safeParse(validBoundaryFleet).success).toBe(true);
   });
 });
