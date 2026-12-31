@@ -60,11 +60,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T8: Implement sibling cargo demand engine and belly/freighter allocation
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/engine/cargo/types.ts`, `src/engine/cargo/config.ts`, `src/engine/cargo/project.ts`, `src/engine/cargo/resolve.ts`, `src/engine/index.ts`, `tests/engine/cargo/`
 - **Covers:** R1, R7, AC1, AC7
 - **Done When:** `src/engine/cargo/` implements `computeEffectiveCargoTons` (returning `0` for incompatible role/mode or invalid distance, tapering above `75%` range), `projectFleetToCargoEdges`, and `resolveCargoTurn(resolvedWorld, cargoEdges)` validating edges (including unknown airports), deduplicating bridges, evaluating only directly connected active bridged region pairs with symmetric affinity lookup, allocating proportionally with capacity clamping and exact OD conservation (`carriedTons + spilledTons === potentialTons`), and returning UTF-16-sorted `CargoSnapshot`; unit tests cover validation, freighter-only, belly-cargo, mixed routes, range taper, conservation, and permutation invariance at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `src/engine/cargo/` (`types.ts`, `config.ts`, `project.ts` 96.2%/96.42%, `resolve.ts` 98.06%/94.44%), re-exported via `src/engine/index.ts` (`src/engine/demand/` untouched). Verifier added 2 adversarial tests (multi-airport congested+uncongested hub conservation and zero-potential OD; `10/10` passing in `resolve.test.ts`), 0 blockers, 4 nits.
 
 ## T9: Wire SimulationState fleet ownership, advanceTurn integration, and in-place v2 persistence schema
 

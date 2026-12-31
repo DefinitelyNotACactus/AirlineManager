@@ -141,6 +141,28 @@ export type {
   SeatType,
   ValidateRouteAssignmentInput,
 } from '@/engine/fleet/types';
+export {
+  CARGO_DEMAND_SCALE,
+  CARGO_DISTANCE_DECAY_KM,
+  CARGO_DISTANCE_REF_KM,
+  CARGO_MAX_DISTANCE_FACTOR,
+  CARGO_MIN_DISTANCE_FACTOR,
+  CARGO_MIN_DISTANCE_KM,
+  CARGO_MIN_WEIGHT_MINUTES,
+  PAYLOAD_RANGE_KNEE_RATIO,
+  PAYLOAD_RANGE_MAX_TAPER,
+} from '@/engine/cargo/config';
+export { computeEffectiveCargoTons, projectFleetToCargoEdges } from '@/engine/cargo/project';
+export { resolveCargoTurn } from '@/engine/cargo/resolve';
+export type {
+  CargoDiagnostics,
+  CargoEdge,
+  CargoEngineResult,
+  CargoServiceMode,
+  CargoSnapshot,
+  FlightCargoSnapshot,
+  OdCargoMarketSnapshot,
+} from '@/engine/cargo/types';
 export { resolveEffectiveWorld } from '@/engine/world/resolve';
 export {
   COMPOSITE_KEY_PATTERN,
