@@ -1,5 +1,6 @@
 import type { GeoPoint } from '@/engine/demand/geo';
 import type { CabinClass } from '@/engine/demand/types';
+import type { ResolvedWorld } from '@/engine/world/types';
 
 export type RegulatoryAuthority = 'FAA' | 'EASA' | 'CAAC' | 'ANAC' | 'UK_CAA' | 'JCAB' | 'DEFAULT';
 
@@ -186,6 +187,33 @@ export interface FleetTurnResult {
   readonly retiredAirframeIds: readonly string[];
   readonly notifications: readonly FleetTurnNotification[];
 }
+
+export type RouteValidationReasonCode =
+  | 'AIRFRAME_INACTIVE'
+  | 'OWNERSHIP_MISMATCH'
+  | 'AIRPORT_UNAVAILABLE'
+  | 'ROLE_INCOMPATIBLE'
+  | 'CERTIFICATION_REQUIRED'
+  | 'RUNWAY_UNKNOWN'
+  | 'RUNWAY_TOO_SHORT'
+  | 'RANGE_EXCEEDED'
+  | 'CABIN_OR_FARE_INVALID'
+  | 'SCHEDULE_INVALID'
+  | 'UTILIZATION_EXCEEDED';
+
+export interface ValidateRouteAssignmentInput {
+  readonly fleet: Readonly<FleetState>;
+  readonly assignment: Readonly<RouteAssignment>;
+  readonly resolvedWorld: Readonly<ResolvedWorld>;
+}
+
+export type RouteValidationResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly reasonCode: RouteValidationReasonCode;
+      readonly message: string;
+    };
 
 export const EMPTY_FLEET_STATE: FleetState = Object.freeze({
   nextAirframeSeq: 1,

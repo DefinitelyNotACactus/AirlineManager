@@ -1,5 +1,5 @@
 import type { CabinClass } from '@/engine/demand/types';
-import type { SeatType } from '@/engine/fleet/types';
+import type { RouteServiceMode, SeatType } from '@/engine/fleet/types';
 
 export const MIN_SEAT_WIDTH_BY_CABIN: Readonly<Record<CabinClass, number>> = Object.freeze({
   economy: 16.5,
@@ -69,3 +69,45 @@ export const RETIREMENT_CONDITION_THRESHOLD = 0.25;
 export const TURNAROUND_BLOCK_BUFFER_MIN = 30;
 
 export const KNOTS_TO_KMH = 1.852;
+
+export const MAX_UTILIZATION_HOURS_PER_TURN = 480;
+
+export const SERVICE_MODE_LABELS: Readonly<Record<RouteServiceMode, string>> = Object.freeze({
+  passenger: 'passenger',
+  cargo: 'cargo-only',
+  both: 'combined passenger and cargo',
+});
+
+export const EASA_COUNTRY_CODES: readonly string[] = Object.freeze([
+  'AT',
+  'BE',
+  'BG',
+  'CH',
+  'CY',
+  'CZ',
+  'DE',
+  'DK',
+  'EE',
+  'ES',
+  'FI',
+  'FR',
+  'GR',
+  'HR',
+  'HU',
+  'IE',
+  'IS',
+  'IT',
+  'LI',
+  'LT',
+  'LU',
+  'LV',
+  'MT',
+  'NL',
+  'NO',
+  'PL',
+  'PT',
+  'RO',
+  'SE',
+  'SI',
+  'SK',
+]);

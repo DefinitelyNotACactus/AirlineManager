@@ -79,8 +79,10 @@ export {
   BASE_CONDITION_DECAY_PER_TURN,
   CABIN_LABELS,
   DEFAULT_FUEL_PRICE_PER_KG,
+  EASA_COUNTRY_CODES,
   FLIGHT_HOUR_CONDITION_DECAY,
   KNOTS_TO_KMH,
+  MAX_UTILIZATION_HOURS_PER_TURN,
   MIN_PITCH_BY_CABIN,
   MIN_SEAT_WIDTH_BY_CABIN,
   OUT_OF_PRODUCTION_VALUE_FACTOR,
@@ -88,6 +90,7 @@ export {
   RETIREMENT_CONDITION_THRESHOLD,
   SCRAP_FLOOR_RATIO,
   SEAT_TYPE_SCORE,
+  SERVICE_MODE_LABELS,
   STORAGE_CONDITION_DECAY_FACTOR,
   STORAGE_MAINTENANCE_FACTOR,
   TEMPLATE_ID_MAX_LENGTH,
@@ -102,6 +105,12 @@ export {
 } from '@/engine/fleet/economics';
 export { advanceFleetTurn, computeBlockMinutes } from '@/engine/fleet/lifecycle';
 export { placeAircraftOrder } from '@/engine/fleet/orders';
+export { projectFleetToFlightEdges } from '@/engine/fleet/projectEdges';
+export {
+  isCertifiedForAuthority,
+  resolveRegulatoryAuthority,
+  validateRouteAssignment,
+} from '@/engine/fleet/restrictions';
 export { createEmptyFleetState, EMPTY_FLEET_STATE } from '@/engine/fleet/types';
 export type {
   AircraftModelSeed,
@@ -127,7 +136,10 @@ export type {
   RegulatoryAuthority,
   RouteAssignment,
   RouteServiceMode,
+  RouteValidationReasonCode,
+  RouteValidationResult,
   SeatType,
+  ValidateRouteAssignmentInput,
 } from '@/engine/fleet/types';
 export { resolveEffectiveWorld } from '@/engine/world/resolve';
 export {

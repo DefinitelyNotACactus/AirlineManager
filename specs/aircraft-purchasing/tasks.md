@@ -52,11 +52,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T7: Implement operational/regulatory route validation and passenger FlightEdge projection
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/engine/fleet/config.ts`, `src/engine/fleet/types.ts`, `src/engine/fleet/restrictions.ts`, `src/engine/fleet/projectEdges.ts`, `src/engine/index.ts`, `tests/engine/fleet/restrictions.test.ts`, `tests/engine/fleet/projectEdges.test.ts`
 - **Covers:** R1, R6, AC1, AC6
 - **Done When:** `resolveRegulatoryAuthority` and `isCertifiedForAuthority` map ISO-2 country codes (`FAA`, `EASA`, `UK_CAA`, `CAAC`, `ANAC`, `JCAB`, `DEFAULT`); `validateRouteAssignment` enforces checks 1–10 in deterministic order (active airframe, ownership mismatch, airport availability, role/serviceMode compatibility with readable `{serviceModeLabel}`, origin-then-destination certification and resolved `maxRunwayFt` blocking `null` runways, range, positive safe-integer fares, schedule/groundQuality bounds, and `480`-hour utilization cap replacing same `assignmentId`); `projectFleetToFlightEdges` skips invalid/duplicate assignments and emits UTF-16-sorted `FlightEdge[]` passing `resolveDemandTurn` without modifying `src/engine/demand/`; unit tests pass at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `MAX_UTILIZATION_HOURS_PER_TURN`/`SERVICE_MODE_LABELS`/`EASA_COUNTRY_CODES` (`config.ts`), `RouteValidationReasonCode`/`ValidateRouteAssignmentInput`/`RouteValidationResult` (`types.ts`), `src/engine/fleet/restrictions.ts` (100% Lines / 99.1% Branch), and `src/engine/fleet/projectEdges.ts` (98.9% Lines / 97.14% Branch), re-exported via `src/engine/index.ts`. Independent Verifier reported 0 blockers, 4 nits.
 
 ## T8: Implement sibling cargo demand engine and belly/freighter allocation
 
