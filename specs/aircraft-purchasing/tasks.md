@@ -4,11 +4,11 @@ Status values: `pending` | `in_progress` | `split` | `done`
 
 ## T1: Define core fleet and catalog domain types and empty-state factory
 
-- **Status:** `pending`
+- **Status:** `done`
 - **Scope:** `src/engine/fleet/types.ts`, `src/engine/index.ts`, `tests/engine/fleet/types.test.ts`
 - **Covers:** R1, R2, R5, AC1
 - **Done When:** `src/engine/fleet/types.ts` defines fleet and catalog types (`RegulatoryAuthority`, `AircraftRole`, `ManufacturerSeed`, `AircraftModelSeed`, `OwnershipType`, `AirframeStatus`, `SeatType`, `CabinAmenities`, `CabinSectionConfig`, `CabinTemplate`, `RouteServiceMode`, `RouteAssignment`, `AirframeInstance`, `ManufacturerBacklogState`, `FleetState`, `EMPTY_FLEET_STATE`, `createEmptyFleetState`) and re-exports them via `src/engine/index.ts`; `tests/engine/fleet/types.test.ts` verifies `createEmptyFleetState()` (`nextAirframeSeq: 1`, fresh mutable-safe collections) and `EMPTY_FLEET_STATE` immutability at `>= 90%` per-file coverage with `pnpm run verify:fast` green.
-- **Handoff Notes:** _None yet._
+- **Handoff Notes:** Added `src/engine/fleet/types.ts` (15 types, `EMPTY_FLEET_STATE`, `createEmptyFleetState` with `nextAirframeSeq: 1` and hardware-only `CabinAmenities`), re-exported via `src/engine/index.ts`, and tested in `tests/engine/fleet/types.test.ts` (100% Stmts/Branch/Funcs/Lines). Independent Verifier reported 0 blockers, 2 nits.
 
 ## T2: Wire static aircraft and manufacturer catalog codecs, loader, bundle check, and 4 seed models
 

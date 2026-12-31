@@ -1,0 +1,129 @@
+import type { CabinClass } from '@/engine/demand/types';
+
+export type RegulatoryAuthority = 'FAA' | 'EASA' | 'CAAC' | 'ANAC' | 'UK_CAA' | 'JCAB' | 'DEFAULT';
+
+export type AircraftRole = 'passenger' | 'freighter' | 'combi';
+
+export interface ManufacturerSeed {
+  readonly id: string;
+  readonly name: string;
+  readonly countryCode: string;
+  readonly foundedYear: number;
+  readonly closedYear: number | null;
+}
+
+export interface AircraftModelSeed {
+  readonly id: string;
+  readonly manufacturerId: string;
+  readonly family: string;
+  readonly name: string;
+  readonly role: AircraftRole;
+  readonly launchYear: number;
+  readonly endOfProductionYear: number | null;
+  readonly cruiseSpeedKts: number;
+  readonly rangeKm: number;
+  readonly minRunwayFt: number;
+  readonly certifications: readonly RegulatoryAuthority[];
+  readonly cabinLengthIn: number;
+  readonly cabinWidthIn: number;
+  readonly aisleCount: 0 | 1 | 2;
+  readonly aisleWidthIn: number;
+  readonly galleyLavLengthIn: number;
+  readonly maxExitLimit: number;
+  readonly bellyCargoTons: number;
+  readonly totalCargoTons: number;
+  readonly listPrice: number;
+  readonly fuelBurnPerHour: number;
+  readonly baseMaintenancePerTurn: number;
+  readonly baseMaintenancePerFlightHour: number;
+  readonly expectedLifespanTurns: number;
+  readonly baseLeadTurns: number;
+  readonly monthlyProductionRate: number;
+}
+
+export type OwnershipType = 'owned';
+
+export type AirframeStatus = 'on_order' | 'active' | 'stored' | 'retired';
+
+export type SeatType = 'standard' | 'recliner' | 'angle_flat' | 'lie_flat' | 'suite';
+
+export interface CabinAmenities {
+  readonly wifi: boolean;
+  readonly power: boolean;
+  readonly ife: boolean;
+}
+
+export interface CabinSectionConfig {
+  readonly cabin: CabinClass;
+  readonly lengthShare: number;
+  readonly abreastLayout: string;
+  readonly pitchIn: number;
+  readonly seatType: SeatType;
+  readonly amenities: CabinAmenities;
+}
+
+export interface CabinTemplate {
+  readonly templateId: string;
+  readonly airlineId: string;
+  readonly modelId: string;
+  readonly name: string;
+  readonly sections: readonly CabinSectionConfig[];
+}
+
+export type RouteServiceMode = 'passenger' | 'cargo' | 'both';
+
+export interface RouteAssignment {
+  readonly assignmentId: string;
+  readonly airframeId: string;
+  readonly airlineId: string;
+  readonly originAirportId: string;
+  readonly destinationAirportId: string;
+  readonly serviceMode: RouteServiceMode;
+  readonly frequencyPerTurn: number;
+  readonly fares: Readonly<Partial<Record<CabinClass, number>>>;
+  readonly groundQuality: number;
+}
+
+export interface AirframeInstance {
+  readonly airframeId: string;
+  readonly modelId: string;
+  readonly ownerId: string;
+  readonly ownershipType: OwnershipType;
+  readonly status: AirframeStatus;
+  readonly orderTurn: number;
+  readonly deliveryTurn: number;
+  readonly ageTurns: number;
+  readonly flightHours: number;
+  readonly condition: number;
+  readonly cabinTemplateId: string | null;
+}
+
+export interface ManufacturerBacklogState {
+  readonly queuedUnits: number;
+}
+
+export interface FleetState {
+  readonly nextAirframeSeq: number;
+  readonly airframes: readonly AirframeInstance[];
+  readonly cabinTemplates: readonly CabinTemplate[];
+  readonly manufacturerBacklog: Readonly<Record<string, ManufacturerBacklogState>>;
+  readonly routeAssignments: readonly RouteAssignment[];
+}
+
+export const EMPTY_FLEET_STATE: FleetState = Object.freeze({
+  nextAirframeSeq: 1,
+  airframes: Object.freeze([]),
+  cabinTemplates: Object.freeze([]),
+  manufacturerBacklog: Object.freeze({}),
+  routeAssignments: Object.freeze([]),
+});
+
+export function createEmptyFleetState(): FleetState {
+  return {
+    nextAirframeSeq: 1,
+    airframes: [],
+    cabinTemplates: [],
+    manufacturerBacklog: {},
+    routeAssignments: [],
+  };
+}

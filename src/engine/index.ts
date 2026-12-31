@@ -62,6 +62,24 @@ export { resolveDemandTurn } from '@/engine/demand/resolve';
 export { allocateCapacityWithSpillover } from '@/engine/demand/spillover';
 export { validateDemandInput } from '@/engine/demand/validate';
 export { computeSeasonalFactor, formatTurnLabel, normalizeTurn } from '@/engine/world/calendar';
+export { createEmptyFleetState, EMPTY_FLEET_STATE } from '@/engine/fleet/types';
+export type {
+  AircraftModelSeed,
+  AircraftRole,
+  AirframeInstance,
+  AirframeStatus,
+  CabinAmenities,
+  CabinSectionConfig,
+  CabinTemplate,
+  FleetState,
+  ManufacturerBacklogState,
+  ManufacturerSeed,
+  OwnershipType,
+  RegulatoryAuthority,
+  RouteAssignment,
+  RouteServiceMode,
+  SeatType,
+} from '@/engine/fleet/types';
 export { resolveEffectiveWorld } from '@/engine/world/resolve';
 export {
   COMPOSITE_KEY_PATTERN,
