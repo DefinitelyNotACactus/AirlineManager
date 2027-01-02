@@ -5,6 +5,8 @@ import type { HaulBucket } from '@/engine/routes/types';
 
 export const MAX_AIRFRAME_UTILIZATION_MINUTES = MAX_UTILIZATION_HOURS_PER_TURN * 60;
 
+export const WEEKS_PER_TURN = 4;
+
 export const ROUTE_ID_PAD_LENGTH = 6;
 
 export const DEFAULT_ROUTE_GROUND_QUALITY = 0.7;

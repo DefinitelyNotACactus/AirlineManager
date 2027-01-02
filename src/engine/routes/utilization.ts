@@ -2,7 +2,7 @@ import { computeDistanceKm } from '@/engine/demand/geo';
 import type { AirportNode } from '@/engine/demand/types';
 import { computeBlockMinutes } from '@/engine/fleet/lifecycle';
 import type { AircraftModelSeed, FleetState, RouteDirectionMode } from '@/engine/fleet/types';
-import { MAX_AIRFRAME_UTILIZATION_MINUTES } from '@/engine/routes/config';
+import { MAX_AIRFRAME_UTILIZATION_MINUTES, WEEKS_PER_TURN } from '@/engine/routes/config';
 import type { AirframeUtilization } from '@/engine/routes/types';
 import { FORBIDDEN_RECORD_KEYS } from '@/engine/world/types';
 import type { ResolvedWorld } from '@/engine/world/types';
@@ -53,6 +53,14 @@ export function computeRouteBlockMinutes(
     getDirectionLegMultiplier(directionMode) *
     frequencyPerTurn
   );
+}
+
+export function weeklyFrequencyToPerTurn(weeklyFrequency: number): number | null {
+  if (!Number.isSafeInteger(weeklyFrequency) || weeklyFrequency <= 0) {
+    return null;
+  }
+  const frequencyPerTurn = weeklyFrequency * WEEKS_PER_TURN;
+  return Number.isSafeInteger(frequencyPerTurn) ? frequencyPerTurn : null;
 }
 
 export function computeAirframeUtilization(
@@ -110,4 +118,54 @@ export function computeAirframeUtilization(
     remainingMinutes: Math.max(0, MAX_AIRFRAME_UTILIZATION_MINUTES - usedMinutes),
     utilizationRatio: usedMinutes / MAX_AIRFRAME_UTILIZATION_MINUTES,
   };
+}
+
+export function computeMaxWeeklyRouteFrequency(
+  fleet: Readonly<FleetState>,
+  airframeId: string,
+  originAirportId: string,
+  destinationAirportId: string,
+  directionMode: RouteDirectionMode,
+  resolvedWorld: Readonly<ResolvedWorld>,
+  excludedAssignmentId?: string,
+): number {
+  const airframe = fleet.airframes.find((entry) => entry.airframeId === airframeId);
+  if (airframe === undefined) {
+    return 0;
+  }
+  const model = readModel(resolvedWorld.aircraftModelsById, airframe.modelId);
+  if (model === undefined) {
+    return 0;
+  }
+  const airportsById = indexAirports(resolvedWorld.demandInput.airports);
+  const origin = airportsById.get(originAirportId);
+  const destination = airportsById.get(destinationAirportId);
+  if (
+    origin === undefined ||
+    destination === undefined ||
+    originAirportId === destinationAirportId
+  ) {
+    return 0;
+  }
+
+  const utilization = computeAirframeUtilization(
+    fleet,
+    airframeId,
+    resolvedWorld,
+    excludedAssignmentId,
+  );
+  const weeklyFrequency = weeklyFrequencyToPerTurn(1);
+  if (weeklyFrequency === null) {
+    return 0;
+  }
+  const blockMinutes = computeRouteBlockMinutes(
+    computeDistanceKm(origin, destination),
+    model.cruiseSpeedKts,
+    directionMode,
+    weeklyFrequency,
+  );
+  if (!Number.isFinite(blockMinutes) || blockMinutes <= 0) {
+    return 0;
+  }
+  return Math.max(0, Math.floor(utilization.remainingMinutes / blockMinutes));
 }

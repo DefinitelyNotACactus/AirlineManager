@@ -1,15 +1,49 @@
 import type { JSX } from 'solid-js';
-import type { PreviewKpiBaseline } from '@/engine';
 import { formatCargoTons, formatCurrency, formatInteger, formatMillions } from '@/ui/formatters';
-import { PREVIEW_TOOLTIP } from '@/ui/hudCopy';
+
+interface PlayerTurnMetrics {
+  readonly passengerRevenue: number;
+  readonly netIncome: number;
+  readonly passengersBoarded: number;
+  readonly cargoCarriedTons: number;
+}
 
 export interface TopBarProps {
   playerAirlineName: string;
-  playerRevenue: number;
-  playerBoarded: number;
+  playerCash: number;
+  lastTurn: PlayerTurnMetrics | null;
   turnLabel: string;
-  previewBaseline: PreviewKpiBaseline;
   onNextTurn: () => void;
+}
+
+interface KpiTileProps {
+  testId: string;
+  label: string;
+  value: string;
+  valueColor: string;
+  currency?: number | undefined;
+}
+
+function KpiTile(props: KpiTileProps): JSX.Element {
+  return (
+    <div
+      data-testid={props.testId}
+      title={props.currency === undefined ? undefined : formatCurrency(props.currency)}
+      class="flex shrink-0 flex-col justify-center rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1"
+    >
+      <dt class="text-[10px] font-medium tracking-wide text-slate-400 uppercase">{props.label}</dt>
+      <dd
+        data-testid={`${props.testId}-value`}
+        class={`font-mono text-xs font-semibold tabular-nums sm:text-sm ${props.valueColor}`}
+      >
+        {props.value}
+      </dd>
+    </div>
+  );
+}
+
+function formatResult(value: number | undefined, format: (value: number) => string): string {
+  return value === undefined ? '—' : format(value);
 }
 
 export function TopBar(props: TopBarProps): JSX.Element {
@@ -42,124 +76,50 @@ export function TopBar(props: TopBarProps): JSX.Element {
         Next Turn
       </button>
 
-      <div
+      <dl
         aria-label="Key Performance Indicators"
-        class="hud-scrollbar order-3 flex w-full min-w-0 items-stretch gap-2 overflow-x-auto pb-0.5 lg:order-2 lg:w-auto lg:flex-1 lg:justify-center lg:pb-0"
+        class="hud-scrollbar order-3 flex w-full min-w-0 items-stretch gap-2 overflow-x-auto pb-0.5 lg:order-2 lg:w-auto lg:flex-1 lg:justify-center-safe lg:pb-0"
       >
-        <div
-          data-testid="kpi-revenue"
-          title={formatCurrency(props.playerRevenue)}
-          class="flex shrink-0 flex-col justify-center rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1"
-        >
-          <span class="text-[10px] font-medium tracking-wide text-slate-400 uppercase">
-            Revenue
-          </span>
-          <span
-            data-testid="kpi-revenue-value"
-            class="font-mono text-xs font-semibold text-emerald-300 tabular-nums sm:text-sm"
-          >
-            {formatMillions(props.playerRevenue)}
-          </span>
-        </div>
-
-        <div
-          data-testid="kpi-pax"
-          class="flex shrink-0 flex-col justify-center rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1"
-        >
-          <span class="text-[10px] font-medium tracking-wide text-slate-400 uppercase">
-            Pax (Last Turn)
-          </span>
-          <span
-            data-testid="kpi-pax-value"
-            class="font-mono text-xs font-semibold text-sky-300 tabular-nums sm:text-sm"
-          >
-            {formatInteger(props.playerBoarded)}
-          </span>
-        </div>
-
-        <div
-          data-testid="kpi-turn"
-          class="flex shrink-0 flex-col justify-center rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1"
-        >
-          <span class="text-[10px] font-medium tracking-wide text-slate-400 uppercase">
-            Current Turn
-          </span>
-          <span
-            data-testid="kpi-turn-value"
-            class="font-mono text-xs font-semibold text-white tabular-nums sm:text-sm"
-          >
-            {props.turnLabel}
-          </span>
-        </div>
-
-        <div
-          data-testid="kpi-cash"
-          data-preview="true"
-          title={PREVIEW_TOOLTIP}
-          class="flex shrink-0 flex-col justify-center rounded-lg border border-dashed border-slate-700/80 bg-slate-900/50 px-2.5 py-1"
-        >
-          <span class="flex items-center gap-1 text-[10px] font-medium tracking-wide text-slate-400 uppercase">
-            Cash
-            <span class="rounded bg-slate-800 px-1 py-px text-[9px] font-semibold tracking-normal text-amber-300 normal-case">
-              Preview
-            </span>
-          </span>
-          <span class="font-mono text-xs font-semibold text-slate-200 tabular-nums sm:text-sm">
-            {formatMillions(props.previewBaseline.cash)}
-          </span>
-        </div>
-
-        <div
-          data-testid="kpi-profit-loss"
-          data-preview="true"
-          title={PREVIEW_TOOLTIP}
-          class="flex shrink-0 flex-col justify-center rounded-lg border border-dashed border-slate-700/80 bg-slate-900/50 px-2.5 py-1"
-        >
-          <span class="flex items-center gap-1 text-[10px] font-medium tracking-wide text-slate-400 uppercase">
-            Profit / Loss
-            <span class="rounded bg-slate-800 px-1 py-px text-[9px] font-semibold tracking-normal text-amber-300 normal-case">
-              Preview
-            </span>
-          </span>
-          <span class="font-mono text-xs font-semibold text-slate-200 tabular-nums sm:text-sm">
-            {formatMillions(props.previewBaseline.profitLoss, true)}
-          </span>
-        </div>
-
-        <div
-          data-testid="kpi-debt"
-          data-preview="true"
-          title={PREVIEW_TOOLTIP}
-          class="flex shrink-0 flex-col justify-center rounded-lg border border-dashed border-slate-700/80 bg-slate-900/50 px-2.5 py-1"
-        >
-          <span class="flex items-center gap-1 text-[10px] font-medium tracking-wide text-slate-400 uppercase">
-            Debt
-            <span class="rounded bg-slate-800 px-1 py-px text-[9px] font-semibold tracking-normal text-amber-300 normal-case">
-              Preview
-            </span>
-          </span>
-          <span class="font-mono text-xs font-semibold text-slate-200 tabular-nums sm:text-sm">
-            {formatMillions(props.previewBaseline.debt)}
-          </span>
-        </div>
-
-        <div
-          data-testid="kpi-cargo"
-          data-preview="true"
-          title={PREVIEW_TOOLTIP}
-          class="flex shrink-0 flex-col justify-center rounded-lg border border-dashed border-slate-700/80 bg-slate-900/50 px-2.5 py-1"
-        >
-          <span class="flex items-center gap-1 text-[10px] font-medium tracking-wide text-slate-400 uppercase">
-            Cargo (Last Turn)
-            <span class="rounded bg-slate-800 px-1 py-px text-[9px] font-semibold tracking-normal text-amber-300 normal-case">
-              Preview
-            </span>
-          </span>
-          <span class="font-mono text-xs font-semibold text-slate-200 tabular-nums sm:text-sm">
-            {formatCargoTons(props.previewBaseline.cargoTons)}
-          </span>
-        </div>
-      </div>
+        <KpiTile
+          testId="kpi-turn"
+          label="Current Turn"
+          value={props.turnLabel}
+          valueColor="text-white"
+        />
+        <KpiTile
+          testId="kpi-cash"
+          label="Cash"
+          value={formatMillions(props.playerCash)}
+          valueColor="text-white"
+          currency={props.playerCash}
+        />
+        <KpiTile
+          testId="kpi-revenue"
+          label="Passenger Revenue (Last Turn)"
+          value={formatResult(props.lastTurn?.passengerRevenue, formatMillions)}
+          valueColor="text-emerald-300"
+          currency={props.lastTurn?.passengerRevenue}
+        />
+        <KpiTile
+          testId="kpi-net-income"
+          label="Net Income (Last Turn)"
+          value={formatResult(props.lastTurn?.netIncome, (value) => formatMillions(value, true))}
+          valueColor="text-white"
+          currency={props.lastTurn?.netIncome}
+        />
+        <KpiTile
+          testId="kpi-pax"
+          label="Boardings (Last Turn)"
+          value={formatResult(props.lastTurn?.passengersBoarded, formatInteger)}
+          valueColor="text-sky-300"
+        />
+        <KpiTile
+          testId="kpi-cargo"
+          label="Cargo (Last Turn)"
+          value={formatResult(props.lastTurn?.cargoCarriedTons, formatCargoTons)}
+          valueColor="text-sky-300"
+        />
+      </dl>
     </header>
   );
 }

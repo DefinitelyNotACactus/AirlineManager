@@ -3,8 +3,13 @@ import {
   DEFAULT_DATASET_VERSION,
   DEFAULT_SCENARIO_ID,
   EMPTY_WORLD_DELTA,
+  buildDefaultCabinTemplate,
   compareUtf16,
+  createEmptyFleetState,
+  createInitialState,
+  createRoute,
   formatTurnLabel,
+  rebaseAirframe,
   resolveDemandTurn,
   resolveEffectiveWorld,
   type DemandDiagnostics,
@@ -165,7 +170,7 @@ describe('static tabular world dataset on disk', () => {
     expect(dataset.manifest.baseYear).toBe(2026);
     expect(dataset.manifest.defaultScenarioId).toBe(DEFAULT_SCENARIO_ID);
 
-    expect(dataset.manifest.attributions).toHaveLength(3);
+    expect(dataset.manifest.attributions).toHaveLength(4);
     for (const entry of dataset.manifest.attributions) {
       expect(entry.title.trim().length).toBeGreaterThan(0);
       expect(entry.source.trim().length).toBeGreaterThan(0);
@@ -177,6 +182,12 @@ describe('static tabular world dataset on disk', () => {
     );
     expect(naturalEarth?.source).toContain('Natural Earth');
     expect(naturalEarth?.license).toContain('Public Domain');
+    const runwaySource = dataset.manifest.attributions.find(
+      (entry) => entry.id === 'decea-rotaer-runway-dimensions',
+    );
+    for (const icao of ['SBGR', 'SBGL', 'SBBR']) {
+      expect(runwaySource?.source).toContain(`https://aisweb.decea.mil.br/?codigo=${icao}`);
+    }
 
     const { worldFiles } = dataset.manifest;
     for (const filePath of [
@@ -343,6 +354,71 @@ describe('static tabular world dataset on disk', () => {
       memoriesTable.rows.map((row) => `${String(row[memAirlineIdx])}|${String(row[memRegionIdx])}`),
       'brand_memories',
     );
+  });
+
+  it('allows A320neo bases and routes at the documented runways and rejects an unknown runway', () => {
+    const world = resolveDiskWorld();
+    const model = world.aircraftModelsById['a320neo'];
+    if (model === undefined) {
+      throw new Error('Missing shipped A320neo model');
+    }
+    const cabinTemplate = buildDefaultCabinTemplate(world.playerAirlineId, model);
+    if (cabinTemplate === null) {
+      throw new Error('Missing default A320neo cabin template');
+    }
+    const airframeId = 'af-000001';
+    const state = createInitialState(1, {
+      fleet: {
+        ...createEmptyFleetState(),
+        nextAirframeSeq: 2,
+        cabinTemplates: [cabinTemplate],
+        airframes: [
+          {
+            airframeId,
+            modelId: model.id,
+            ownerId: world.playerAirlineId,
+            ownershipType: 'owned',
+            status: 'active',
+            orderTurn: 0,
+            deliveryTurn: 0,
+            ageTurns: 0,
+            flightHours: 0,
+            condition: 1,
+            cabinTemplateId: cabinTemplate.templateId,
+            homeBaseAirportId: null,
+          },
+        ],
+      },
+    });
+
+    for (const [airportId, lengthFt] of Object.entries({ GRU: 12139, GIG: 13123, BSB: 10827 })) {
+      expect(world.airportsMeta[airportId]?.maxRunwayFt).toBe(lengthFt);
+      expect(rebaseAirframe(state, world, airframeId, airportId).ok).toBe(true);
+    }
+    const based = rebaseAirframe(state, world, airframeId, 'GRU');
+    if (!based.ok) {
+      throw new Error(based.message);
+    }
+    const draft = {
+      airframeId,
+      airlineId: world.playerAirlineId,
+      originAirportId: 'GRU',
+      destinationAirportId: 'GIG',
+      directionMode: 'round_trip',
+      serviceMode: 'both',
+      frequencyPerTurn: 4,
+      fares: { economy: 100 },
+      cargoRatePerTon: 250,
+    } satisfies Parameters<typeof createRoute>[2];
+    expect(createRoute(based.state, world, draft).ok).toBe(true);
+    expect(createRoute(based.state, world, { ...draft, destinationAirportId: 'BSB' }).ok).toBe(
+      true,
+    );
+    expect(world.airportsMeta['CGH']?.maxRunwayFt).toBeNull();
+    expect(createRoute(based.state, world, { ...draft, destinationAirportId: 'CGH' })).toEqual({
+      ok: false,
+      message: 'CGH has no verified runway length on record for Airbus A320neo.',
+    });
   });
 
   it('satisfies golden metadata, turn labels, diagnostics, snapshot lengths, and seasonal variation for turns 0, 5, and 11', () => {

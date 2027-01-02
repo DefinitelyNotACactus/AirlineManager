@@ -7,7 +7,7 @@ import type {
 } from '@/engine/demand/types';
 import type { AircraftModelSeed, ManufacturerSeed } from '@/engine/fleet/types';
 
-export const DEFAULT_DATASET_VERSION = 'world-prototype-2026.12.1';
+export const DEFAULT_DATASET_VERSION = 'world-prototype-2026.12.2';
 
 export const DEFAULT_SCENARIO_ID = 'default';
 

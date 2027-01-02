@@ -5,6 +5,7 @@ import { AttributionPopover } from '@/ui/AttributionPopover';
 import { formatCargoTons, formatInteger, formatMillions } from '@/ui/formatters';
 
 export type DockModuleId = 'routes' | 'fleet' | 'service' | 'finance' | 'markets' | 'alliances';
+export type RouteWorkspaceKind = 'table' | 'create';
 
 interface DockModuleItem {
   readonly id: DockModuleId;
@@ -26,7 +27,7 @@ interface PreviewMetric {
 }
 
 function buildModulePreview(
-  moduleId: DockModuleId,
+  moduleId: Exclude<DockModuleId, 'routes'>,
   vm: GlobeViewModel,
   baseline: PreviewKpiBaseline,
 ): {
@@ -35,17 +36,6 @@ function buildModulePreview(
   readonly metrics: readonly PreviewMetric[];
 } {
   switch (moduleId) {
-    case 'routes':
-      return {
-        title: 'Routes',
-        description: 'Read-only snapshot of active directed corridors and player passenger flow.',
-        metrics: [
-          { label: 'Active Routes', value: formatInteger(vm.routes.length) },
-          { label: 'Airports Served', value: formatInteger(vm.airports.length) },
-          { label: 'Player Boarded', value: formatInteger(vm.playerBoardedTotal) },
-          { label: 'Player Spilled', value: formatInteger(vm.playerSpilledTotal) },
-        ],
-      };
     case 'fleet':
       return {
         title: 'Fleet',
@@ -105,21 +95,28 @@ export interface BottomDockProps {
   activeModule: DockModuleId | null;
   attributionOpen: boolean;
   onSelectModule: (moduleId: DockModuleId | null) => void;
+  onOpenRouteWorkspace: (kind: RouteWorkspaceKind, opener: HTMLButtonElement) => void;
   onToggleAttribution: () => void;
   onCloseAttribution: () => void;
 }
 
 export function BottomDock(props: BottomDockProps): JSX.Element {
+  let viewRoutesButton: HTMLButtonElement | undefined;
+
   const previewContent = createMemo(() => {
     const active = props.activeModule;
-    if (active === null) {
+    if (active === null || active === 'routes') {
       return null;
     }
     return buildModulePreview(active, props.viewModel, props.previewBaseline);
   });
 
   const handleDockClick = (moduleId: DockModuleId): void => {
-    props.onSelectModule(props.activeModule === moduleId ? null : moduleId);
+    const nextModule = props.activeModule === moduleId ? null : moduleId;
+    props.onSelectModule(nextModule);
+    if (nextModule === 'routes') {
+      viewRoutesButton?.focus();
+    }
   };
 
   return (
@@ -133,6 +130,36 @@ export function BottomDock(props: BottomDockProps): JSX.Element {
           }}
         />
       </div>
+
+      <Show when={props.activeModule === 'routes'}>
+        <section
+          id="route-dock-actions"
+          aria-label="Route actions"
+          class="pointer-events-auto flex w-full max-w-2xl flex-wrap items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/95 p-3 text-slate-100 shadow-2xl backdrop-blur-md"
+        >
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            ref={viewRoutesButton}
+            onClick={(event) => {
+              props.onOpenRouteWorkspace('table', event.currentTarget);
+            }}
+            class="cursor-pointer rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+          >
+            View Routes
+          </button>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              props.onOpenRouteWorkspace('create', event.currentTarget);
+            }}
+            class="cursor-pointer rounded-lg bg-sky-400 px-3 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+          >
+            Create New Route
+          </button>
+        </section>
+      </Show>
 
       <Show when={previewContent()}>
         {(content) => (
@@ -189,7 +216,13 @@ export function BottomDock(props: BottomDockProps): JSX.Element {
             <button
               type="button"
               data-testid={`dock-${item.id}`}
-              aria-pressed={props.activeModule === item.id}
+              aria-pressed={item.id === 'routes' ? undefined : props.activeModule === item.id}
+              aria-expanded={item.id === 'routes' ? props.activeModule === item.id : undefined}
+              aria-controls={
+                item.id === 'routes' && props.activeModule === item.id
+                  ? 'route-dock-actions'
+                  : undefined
+              }
               onClick={() => {
                 handleDockClick(item.id);
               }}

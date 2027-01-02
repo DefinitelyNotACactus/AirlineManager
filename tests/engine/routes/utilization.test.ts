@@ -3,6 +3,7 @@ import {
   computeAirframeUtilization,
   computeBlockMinutes,
   computeDistanceKm,
+  computeMaxWeeklyRouteFrequency,
   computeRouteBlockMinutes,
   createEmptyFleetState,
   getDirectionLegMultiplier,
@@ -375,5 +376,90 @@ describe('computeAirframeUtilization', () => {
       remainingMinutes: 0,
       utilizationRatio: 36_900 / 36_000,
     });
+  });
+});
+
+describe('computeMaxWeeklyRouteFrequency', () => {
+  it('accounts for direction, excludes the edited assignment, and includes the exact utilization boundary', () => {
+    const origin: AirportNode = { ...JFK, id: 'AAA', lat: 0, lon: 0 };
+    const destination: AirportNode = { ...JFK, id: 'BBB', lat: 0, lon: 0 };
+    const world = makeWorld([origin, destination]);
+    const fleet = makeFleet(
+      [makeAirframe()],
+      [
+        makeRoute({
+          assignmentId: 'rt-cap',
+          originAirportId: origin.id,
+          destinationAirportId: destination.id,
+          directionMode: 'round_trip',
+          frequencyPerTurn: 600,
+        }),
+      ],
+    );
+
+    expect(
+      computeMaxWeeklyRouteFrequency(
+        fleet,
+        'af-000001',
+        origin.id,
+        destination.id,
+        'one_way',
+        world,
+      ),
+    ).toBe(0);
+    expect(
+      computeMaxWeeklyRouteFrequency(
+        fleet,
+        'af-000001',
+        origin.id,
+        destination.id,
+        'one_way',
+        world,
+        'rt-cap',
+      ),
+    ).toBe(300);
+    expect(
+      computeMaxWeeklyRouteFrequency(
+        fleet,
+        'af-000001',
+        origin.id,
+        destination.id,
+        'round_trip',
+        world,
+        'rt-cap',
+      ),
+    ).toBe(150);
+
+    const exactWeeklyBlock = computeRouteBlockMinutes(
+      computeDistanceKm(origin, destination),
+      A320NEO.cruiseSpeedKts,
+      'round_trip',
+      4,
+    );
+    expect(exactWeeklyBlock * 150).toBe(MAX_AIRFRAME_UTILIZATION_MINUTES);
+  });
+
+  it('returns zero when route or aircraft data is unavailable', () => {
+    const world = makeWorld();
+    expect(
+      computeMaxWeeklyRouteFrequency(
+        makeFleet([]),
+        'af-missing',
+        JFK.id,
+        LAX.id,
+        'round_trip',
+        world,
+      ),
+    ).toBe(0);
+    expect(
+      computeMaxWeeklyRouteFrequency(
+        makeFleet(),
+        'af-000001',
+        JFK.id,
+        'missing',
+        'round_trip',
+        world,
+      ),
+    ).toBe(0);
   });
 });

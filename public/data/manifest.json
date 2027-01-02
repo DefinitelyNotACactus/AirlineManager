@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "datasetVersion": "world-prototype-2026.12.1",
+  "datasetVersion": "world-prototype-2026.12.2",
   "asOf": "2026-12",
   "baseYear": 2026,
   "defaultScenarioId": "default",
@@ -25,6 +25,13 @@
       "source": "Open-reference airport coordinates & stylized airline baselines",
       "license": "MIT License (AirlineManager project data)",
       "summary": "Static curated snapshot of 23 metropolitan regions, 31 commercial airports, and 6 fictional airlines with zero runtime network requests."
+    },
+    {
+      "id": "decea-rotaer-runway-dimensions",
+      "title": "Brazilian Runway Dimensions",
+      "source": "DECEA AISWEB ROTAER (https://aisweb.decea.mil.br/?codigo=SBGR&i=aerodromos, https://aisweb.decea.mil.br/?codigo=SBGL&i=aerodromos, https://aisweb.decea.mil.br/?codigo=SBBR&i=aerodromos)",
+      "license": "Runway measurements only",
+      "summary": "Longest published runway at each airport, rounded to the nearest foot. GRU 10L/28R (3,700 m), GIG 10/28 (4,000 m), and BSB 11R/29L (3,300 m)."
     }
   ],
   "worldFiles": {

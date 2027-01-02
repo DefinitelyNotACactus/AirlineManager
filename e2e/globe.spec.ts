@@ -7,7 +7,6 @@ const MANIFEST_PATH = '/AirlineManager/data/manifest.json';
 const EXPECTED_MIN_DATA_JSON_FILES = 11;
 const WORLD_LOAD_ERROR_MESSAGE = 'Unable to load world data. Please try again.';
 const WORLD_UNAVAILABLE_MESSAGE = 'World data is currently unavailable.';
-const PREVIEW_KPI_IDS = ['kpi-cash', 'kpi-profit-loss', 'kpi-debt', 'kpi-cargo'] as const;
 const VIEWPORTS = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'mobile', width: 375, height: 667 },
@@ -15,6 +14,8 @@ const VIEWPORTS = [
 
 const NON_ZERO_CURRENCY_PATTERN = /^\$[\d,.]*[1-9][\d,.]*[KMB]?$/;
 const NON_ZERO_INTEGER_PATTERN = /^[1-9][\d,]*$/;
+const CURRENCY_PATTERN = /^\$(?:0|[\d,.]*[1-9][\d,.]*[KMB]?)$/;
+const INTEGER_PATTERN = /^(?:0|[1-9][\d,]*)$/;
 const IDLE_TIMEOUT_MS = 10_000;
 
 interface PageDiagnostics {
@@ -134,22 +135,20 @@ for (const viewport of VIEWPORTS) {
     assertDataAssetsHydrated(diagnostics);
 
     const revenueValue = page.getByTestId('kpi-revenue-value');
-    await expect(revenueValue).toHaveText(NON_ZERO_CURRENCY_PATTERN);
+    await expect(revenueValue).toHaveText('—');
 
     const paxValue = page.getByTestId('kpi-pax-value');
-    await expect(paxValue).toHaveText(NON_ZERO_INTEGER_PATTERN);
+    await expect(paxValue).toHaveText('—');
 
     const turnValue = page.getByTestId('kpi-turn-value');
     await expect(turnValue).toHaveText('Dec 2026');
 
-    for (const testId of PREVIEW_KPI_IDS) {
-      await expect(page.getByTestId(testId)).toHaveAttribute('data-preview', 'true');
-    }
+    await expect(page.getByTestId('kpi-cash-value')).not.toHaveText('—');
 
     await page.getByTestId('btn-next-turn').click();
     await expect(turnValue).toHaveText('Jan 2027');
-    await expect(revenueValue).toHaveText(NON_ZERO_CURRENCY_PATTERN);
-    await expect(paxValue).toHaveText(NON_ZERO_INTEGER_PATTERN);
+    await expect(revenueValue).toHaveText(CURRENCY_PATTERN);
+    await expect(paxValue).toHaveText(INTEGER_PATTERN);
 
     const isMobile = viewport.width < 640;
     if (isMobile) {
@@ -177,9 +176,16 @@ for (const viewport of VIEWPORTS) {
     }
 
     await page.getByTestId('dock-routes').click();
-    const previewDrawer = page.getByTestId('preview-drawer');
-    await expect(previewDrawer).toBeVisible();
-    await expect(previewDrawer).toContainText('Planned Feature · Preview');
+    const routeActions = page.getByRole('region', { name: 'Route actions' });
+    await expect(routeActions).toBeVisible();
+    await page.getByRole('button', { name: 'View Routes' }).click();
+    const routeDialog = page.getByRole('dialog');
+    await expect(routeDialog).toBeVisible();
+    await expect(routeDialog).toContainText('No route assignments yet.');
+    await expect(routeDialog).toContainText('Create New Route');
+    await page.keyboard.press('Escape');
+    await expect(routeDialog).toBeHidden();
+    await expect(page.getByRole('button', { name: 'View Routes' })).toBeFocused();
 
     await page.getByTestId('btn-attribution').click();
     const attributionPopover = page.getByTestId('attribution-popover');
@@ -188,14 +194,165 @@ for (const viewport of VIEWPORTS) {
 
     await page.keyboard.press('Escape');
     await expect(attributionPopover).toBeHidden();
-    await expect(previewDrawer).toBeVisible();
-
+    await expect(routeActions).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(previewDrawer).toBeHidden();
+    await expect(routeActions).toBeHidden();
 
     assertCleanDiagnostics(diagnostics);
   });
 }
+
+test('flies the shipped GRU–GIG starter campaign through settlement, pause, and reload', async ({
+  page,
+  baseURL,
+}) => {
+  const diagnostics = attachDiagnostics(page, baseURL);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/AirlineManager/', { waitUntil: 'networkidle' });
+
+  const routeDialog = page.getByRole('dialog');
+  const revenueValue = page.getByTestId('kpi-revenue-value');
+  const paxValue = page.getByTestId('kpi-pax-value');
+  const turnValue = page.getByTestId('kpi-turn-value');
+  await expect(revenueValue).toHaveText('—');
+  await expect(paxValue).toHaveText('—');
+  await expect(turnValue).toHaveText('Dec 2026');
+
+  await page.getByTestId('dock-routes').click();
+  await page.getByRole('button', { name: 'Create New Route' }).click();
+  await expect(routeDialog).toBeVisible();
+  await expect(routeDialog).toContainText('Suggested first route: GRU–GIG.');
+  await expect(routeDialog.locator(':focus')).toHaveCount(1);
+  await expect(routeDialog.getByLabel('Origin')).toHaveValue('GRU');
+  await expect(routeDialog.getByLabel('Destination')).toHaveValue('GIG');
+
+  await routeDialog.getByRole('button', { name: 'Continue to Aircraft' }).click();
+  await expect(routeDialog.getByTestId('route-aircraft-step')).toBeVisible();
+  await expect(routeDialog.locator(':focus')).toHaveCount(1);
+  await expect(routeDialog).toContainText('A320neo');
+  const backToAirports = routeDialog.getByRole('button', { name: 'Back to Airports' });
+  await backToAirports.focus();
+  await page.keyboard.press('Enter');
+  await expect(routeDialog.getByTestId('route-airport-step')).toBeVisible();
+  await expect(routeDialog.locator(':focus')).toHaveCount(1);
+  await expect(routeDialog.getByLabel('Origin')).toHaveValue('GRU');
+  await expect(routeDialog.getByLabel('Destination')).toHaveValue('GIG');
+  await routeDialog.getByRole('button', { name: 'Continue to Aircraft' }).click();
+  await expect(routeDialog.getByTestId('route-aircraft-step')).toBeVisible();
+  await routeDialog.getByRole('button', { name: 'Assign Home Base at GRU' }).click();
+  await expect(routeDialog.getByTestId('route-service-step')).toBeVisible();
+  await expect(routeDialog.locator(':focus')).toHaveCount(1);
+  await expect(routeDialog).toContainText('GRU–GIG');
+  const backToAircraft = routeDialog.getByRole('button', { name: 'Back to Aircraft' });
+  await backToAircraft.focus();
+  await page.keyboard.press('Enter');
+  await expect(routeDialog.getByTestId('route-aircraft-step')).toBeVisible();
+  await expect(routeDialog.locator(':focus')).toHaveCount(1);
+  await routeDialog.getByRole('button', { name: 'Assign Home Base at GRU' }).click();
+  await expect(routeDialog.getByTestId('route-service-step')).toBeVisible();
+  await expect(routeDialog.locator(':focus')).toHaveCount(1);
+
+  await routeDialog.getByLabel('economy fare').fill('250');
+  await routeDialog.getByLabel('Cargo rate per ton').fill('250');
+  await expect(routeDialog.getByLabel('Per-turn estimate')).toBeVisible();
+  const beforeConfirm = await routeDialog.boundingBox();
+  await routeDialog.getByRole('button', { name: 'Confirm & Open Route' }).click();
+  await expect(routeDialog.getByTestId('route-open-summary')).toBeVisible();
+  await expect(routeDialog.getByTestId('route-open-summary')).toContainText('GRU – GIG');
+  await expect(routeDialog.locator(':focus')).toHaveCount(1);
+  const afterConfirm = await routeDialog.boundingBox();
+  expect(beforeConfirm).not.toBeNull();
+  expect(afterConfirm).not.toBeNull();
+  if (beforeConfirm !== null && afterConfirm !== null) {
+    expect(afterConfirm.x).toBe(beforeConfirm.x);
+    expect(afterConfirm.y).toBe(beforeConfirm.y);
+    expect(afterConfirm.width).toBe(beforeConfirm.width);
+    expect(afterConfirm.height).toBe(beforeConfirm.height);
+  }
+
+  await routeDialog.getByRole('button', { name: 'Done' }).click();
+  await expect(routeDialog).toBeHidden();
+  await page.getByRole('button', { name: 'View Routes' }).click();
+  await expect(routeDialog).toBeVisible();
+  await expect(routeDialog.getByRole('table', { name: 'Route assignments' })).toBeVisible();
+  const assignmentRow = routeDialog.locator('tbody tr');
+  await expect(assignmentRow).toHaveCount(1);
+  await expect(assignmentRow).toContainText('GRU');
+  await expect(assignmentRow).toContainText('GIG');
+  await expect(assignmentRow).toContainText('Active');
+  await expect(routeDialog.locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(routeDialog).toBeHidden();
+
+  await page.getByTestId('btn-next-turn').click();
+  await expect(turnValue).toHaveText('Jan 2027');
+  await expect(revenueValue).toHaveText(NON_ZERO_CURRENCY_PATTERN);
+  await expect(paxValue).toHaveText(NON_ZERO_INTEGER_PATTERN);
+  const settledCash = await page.getByTestId('kpi-cash-value').textContent();
+  await page.getByRole('button', { name: 'View Routes' }).click();
+  await expect(routeDialog).toBeVisible();
+  const settledRow = routeDialog.locator('tbody tr');
+  await expect(
+    settledRow
+      .locator('dt')
+      .filter({ hasText: /^Boarded$/ })
+      .locator('..')
+      .locator('dd'),
+  ).toHaveText(NON_ZERO_INTEGER_PATTERN);
+  await expect(
+    settledRow
+      .locator('dt')
+      .filter({ hasText: /^Revenue$/ })
+      .locator('..')
+      .locator('dd'),
+  ).toHaveText(NON_ZERO_CURRENCY_PATTERN);
+
+  await settledRow.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(settledRow).toContainText('Paused');
+  await expect(routeDialog.locator(':focus')).toHaveCount(1);
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(turnValue).toHaveText('Jan 2027');
+  await expect(page.getByTestId('kpi-cash-value')).toHaveText(settledCash ?? '');
+  await expect(revenueValue).toHaveText('—');
+  await expect(page.getByTestId('kpi-net-income-value')).toHaveText('—');
+  await expect(paxValue).toHaveText('—');
+  await expect(page.getByTestId('kpi-cargo-value')).toHaveText('—');
+  const savedAirframeCount = await page.evaluate(() => {
+    const serialized = localStorage.getItem('airline-manager.save');
+    if (serialized === null) return null;
+    const parsed: unknown = JSON.parse(serialized);
+    if (typeof parsed !== 'object' || parsed === null || !('state' in parsed)) return null;
+    const state = parsed.state;
+    if (typeof state !== 'object' || state === null || !('fleet' in state)) return null;
+    const fleet = state.fleet;
+    if (typeof fleet !== 'object' || fleet === null || !('airframes' in fleet)) return null;
+    return Array.isArray(fleet.airframes) ? fleet.airframes.length : null;
+  });
+  expect(savedAirframeCount).toBe(1);
+  await page.getByTestId('dock-routes').click();
+  await page.getByRole('button', { name: 'View Routes' }).click();
+  const reloadedDialog = page.getByRole('dialog');
+  await expect(reloadedDialog.getByRole('table', { name: 'Route assignments' })).toBeVisible();
+  const reloadedRow = reloadedDialog.locator('tbody tr');
+  await expect(reloadedRow).toHaveCount(1);
+  await expect(reloadedRow).toContainText('GRU');
+  await expect(reloadedRow).toContainText('GIG');
+  await expect(reloadedRow).toContainText('Paused');
+
+  await page.keyboard.press('Escape');
+  await expect(reloadedDialog).toBeHidden();
+  await page.getByRole('button', { name: 'Create New Route' }).click();
+  const pickerDialog = page.getByRole('dialog');
+  await expect(pickerDialog.getByTestId('route-airport-step')).toBeVisible();
+  await pickerDialog.getByRole('button', { name: 'Continue to Aircraft' }).click();
+  const aircraftSelection = pickerDialog.getByTestId('route-aircraft-step');
+  await expect(aircraftSelection).toBeVisible();
+  await expect(aircraftSelection.locator('article').filter({ hasText: /A320neo/ })).toHaveCount(1);
+
+  assertCleanDiagnostics(diagnostics);
+});
 
 test('falls back cleanly to canvas2d when WebGL is unavailable', async ({ page, baseURL }) => {
   const diagnostics = attachDiagnostics(page, baseURL);
@@ -459,8 +616,8 @@ test('recovers cleanly after simulated manifest load failure', async ({ page, ba
   await expect(heading).toBeVisible();
   await expect(footer).toBeVisible();
   await expect(footer).toHaveText(BUILD_STAMP_PATTERN);
-  await expect(page.getByTestId('kpi-revenue-value')).toHaveText(NON_ZERO_CURRENCY_PATTERN);
-  await expect(page.getByTestId('kpi-pax-value')).toHaveText(NON_ZERO_INTEGER_PATTERN);
+  await expect(page.getByTestId('kpi-revenue-value')).toHaveText('—');
+  await expect(page.getByTestId('kpi-pax-value')).toHaveText('—');
   await expect(page.getByTestId('kpi-turn-value')).toHaveText('Dec 2026');
   await expect(retryButton).toBeHidden();
 

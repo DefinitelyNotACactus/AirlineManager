@@ -7,8 +7,7 @@ import {
   createInitialState,
   resolveDemandTurn,
   resolveEffectiveWorld,
-  type DemandEngineInput,
-  type DemandEngineResult,
+  resolveSimulationTurn,
 } from '@/engine';
 import { SAVE_STORAGE_KEY, loadSave, serializeSave, type StorageLike } from '@/persistence';
 import type {
@@ -31,7 +30,6 @@ import { GlobeViewport } from '@/ui/GlobeViewport';
 import { InspectorDrawer } from '@/ui/InspectorDrawer';
 import { StatusBanner } from '@/ui/StatusBanner';
 import { formatBuildStamp, getBuildStamp } from '@/ui/buildInfo';
-import { formatInteger, formatMillions } from '@/ui/formatters';
 import {
   CANVAS2D_FALLBACK_MESSAGE,
   CHUNK_LOAD_ERROR_MESSAGE,
@@ -300,12 +298,12 @@ describe('App adversarial dataset loading and cancellation checks', () => {
   it('aborts in-flight dataset load on unmount and ignores late settlement', async () => {
     const deferred = createDeferred<DataResult<LoadedWorldDataset>>();
     let capturedSignal: AbortSignal | undefined;
-    const resolverSpy = vi.fn<(input: DemandEngineInput) => DemandEngineResult>(resolveDemandTurn);
+    const resolverSpy = vi.fn(resolveDemandTurn);
 
     const { unmount } = render(() => (
       <App
         storage={createMemoryStorage()}
-        turnResolver={resolverSpy}
+        demandResolver={resolverSpy}
         loadDataset={(options) => {
           capturedSignal = options?.signal;
           return deferred.promise;
@@ -560,6 +558,7 @@ describe('App persistence lifecycle and banner precedence checks', () => {
 
   it('persists updated state on Next Turn and keeps the advanced turn if saveGame fails', async () => {
     const storage = createMemoryStorage();
+    const writeSave = vi.spyOn(storage, 'setItem');
     const webgl = createStubView('webgl');
 
     render(() => (
@@ -584,50 +583,32 @@ describe('App persistence lifecycle and banner precedence checks', () => {
     });
 
     fireEvent.click(screen.getByTestId('btn-next-turn'));
-    const loaded = loadSave(storage);
-    expect(loaded.ok).toBe(true);
-    if (loaded.ok && loaded.state !== null) {
-      expect(loaded.state.seed).toBe(42);
-      expect(loaded.state.turn).toBe(1);
-      expect(loaded.state.datasetVersion).toBe(DISK_DATASET.manifest.datasetVersion);
-      expect(loaded.state.scenarioId).toBe(DISK_DATASET.scenarioSeed.id);
-    }
-
-    cleanup();
-
-    const failingSaveStorage: StorageLike = {
-      getItem: () => null,
-      setItem: () => {
-        const quotaError = new Error('quota');
-        quotaError.name = 'QuotaExceededError';
-        throw quotaError;
+    const saved = loadSave(storage);
+    expect(saved).toMatchObject({
+      ok: true,
+      state: {
+        seed: 42,
+        turn: 1,
+        datasetVersion: DISK_DATASET.manifest.datasetVersion,
+        scenarioId: DISK_DATASET.scenarioSeed.id,
       },
-      removeItem: () => undefined,
-    };
+    });
 
-    render(() => (
-      <App
-        storage={failingSaveStorage}
-        loadDataset={createResolvedDiskLoader()}
-        loadWebGLGlobe={() =>
-          Promise.resolve({
-            mountWebGLGlobe: () => ({
-              ok: true,
-              view: webgl.view,
-              onContextLost: () => () => undefined,
-            }),
-          })
-        }
-      />
-    ));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('render-engine-kind').textContent).toBe('webgl');
+    writeSave.mockImplementationOnce(() => {
+      const quotaError = new Error('quota');
+      quotaError.name = 'QuotaExceededError';
+      throw quotaError;
     });
 
     fireEvent.click(screen.getByTestId('btn-next-turn'));
-    expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Jan 2027');
+    expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Feb 2027');
     expect(screen.getByTestId('status-banner').textContent).toContain('browser storage is full');
+    expect(loadSave(storage)).toEqual(saved);
+
+    fireEvent.click(screen.getByTestId('btn-next-turn'));
+    expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Mar 2027');
+    expect(screen.queryByTestId('status-banner')).toBeNull();
+    expect(loadSave(storage)).toMatchObject({ ok: true, state: { turn: 3 } });
   }, 15_000);
 
   it('enforces strict banner precedence: turnError > viewportBanner > persistenceNotice', async () => {
@@ -637,18 +618,12 @@ describe('App persistence lifecycle and banner precedence checks', () => {
     });
     const storage = createMemoryStorage({ [SAVE_STORAGE_KEY]: serializeSave(savedState) });
     const canvas2d = createStubView('canvas2d');
-    let failTurn = false;
 
     render(() => (
       <App
         storage={storage}
         loadDataset={createResolvedDiskLoader()}
-        turnResolver={(input) => {
-          if (failTurn) {
-            return { ok: false, message: 'turn failed' };
-          }
-          return resolveDemandTurn(input);
-        }}
+        turnResolver={() => ({ ok: false, message: 'turn failed' })}
         loadWebGLGlobe={() =>
           Promise.resolve({
             mountWebGLGlobe: () => ({ ok: false, reason: 'webgl-unavailable' }),
@@ -668,7 +643,6 @@ describe('App persistence lifecycle and banner precedence checks', () => {
 
     expect(screen.getByTestId('status-banner').textContent).toContain(CANVAS2D_FALLBACK_MESSAGE);
 
-    failTurn = true;
     fireEvent.click(screen.getByTestId('btn-next-turn'));
     expect(screen.getByTestId('status-banner').textContent).toContain(TURN_ERROR_MESSAGE);
 
@@ -705,7 +679,6 @@ describe('App persistence lifecycle and banner precedence checks', () => {
       },
     };
     const webgl = createStubView('webgl');
-    let failTurn = false;
 
     const turn3World = resolveEffectiveWorld(
       DISK_DATASET.worldSeed,
@@ -718,12 +691,6 @@ describe('App persistence lifecycle and banner precedence checks', () => {
     if (!turn3Demand.ok) {
       return;
     }
-    const turn3Revenue = turn3Demand.snapshot.flightCabins
-      .filter((entry) => entry.airlineId === turn3World.playerAirlineId)
-      .reduce((sum, entry) => sum + entry.revenue, 0);
-    const turn3Boarded = turn3Demand.snapshot.flightCabins
-      .filter((entry) => entry.airlineId === turn3World.playerAirlineId)
-      .reduce((sum, entry) => sum + entry.passengersBoarded, 0);
 
     let loadAttempt = 0;
     render(() => (
@@ -736,12 +703,7 @@ describe('App persistence lifecycle and banner precedence checks', () => {
           }
           return Promise.resolve({ ok: true, value: DISK_DATASET });
         }}
-        turnResolver={(input) => {
-          if (failTurn) {
-            return { ok: false, message: 'failed next turn' };
-          }
-          return resolveDemandTurn(input);
-        }}
+        turnResolver={() => ({ ok: false, message: 'failed next turn' })}
         loadWebGLGlobe={() =>
           Promise.resolve({
             mountWebGLGlobe: () => ({
@@ -767,36 +729,31 @@ describe('App persistence lifecycle and banner precedence checks', () => {
 
     expect(getItemSpy).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Mar 2027');
-    expect(screen.getByTestId('kpi-revenue-value').textContent).toBe(formatMillions(turn3Revenue));
-    expect(screen.getByTestId('kpi-pax-value').textContent).toBe(formatInteger(turn3Boarded));
-    expect(webgl.setViewModel.mock.calls.at(-1)?.[0].turnNumber).toBe(3);
+    expect(screen.getByTestId('kpi-revenue-value').textContent).toBe('—');
+    expect(screen.getByTestId('kpi-pax-value').textContent).toBe('—');
+    expect(webgl.setViewModel.mock.calls.at(-1)?.[0]).toEqual(
+      buildGlobeViewModel(turn3World, turn3Demand.snapshot, 3),
+    );
 
-    failTurn = true;
     fireEvent.click(screen.getByTestId('btn-next-turn'));
     expect(screen.getByTestId('status-banner').textContent).toContain(TURN_ERROR_MESSAGE);
     expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Mar 2027');
     expect(setItemSpy).toHaveBeenCalledTimes(0);
   });
 
-  it('recovers cleanly on Next Turn after an initial turn resolver failure while preserving banner precedence over persistenceNotice', async () => {
+  it('recovers cleanly on Next Turn after a bootstrap demand failure while preserving the load notice', async () => {
     const savedState = createInitialState(DEFAULT_INITIAL_SEED, {
       datasetVersion: 'legacy-dataset-version',
       scenarioId: DISK_DATASET.scenarioSeed.id,
     });
     const storage = createMemoryStorage({ [SAVE_STORAGE_KEY]: serializeSave(savedState) });
     const webgl = createStubView('webgl');
-    let failTurn = true;
 
     render(() => (
       <App
         storage={storage}
         loadDataset={createResolvedDiskLoader()}
-        turnResolver={(input) => {
-          if (failTurn) {
-            return { ok: false, message: 'initial boot error' };
-          }
-          return resolveDemandTurn(input);
-        }}
+        demandResolver={() => ({ ok: false, message: 'initial boot error' })}
         loadWebGLGlobe={() =>
           Promise.resolve({
             mountWebGLGlobe: () => ({
@@ -814,17 +771,19 @@ describe('App persistence lifecycle and banner precedence checks', () => {
     });
 
     expect(screen.getByTestId('status-banner').textContent).toContain(TURN_ERROR_MESSAGE);
-    expect(screen.getByTestId('kpi-pax-value').textContent).toBe('0');
+    expect(screen.getByTestId('kpi-pax-value').textContent).toBe('—');
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss status message' }));
     expect(screen.getByTestId('status-banner').textContent).toContain(
       DATASET_VERSION_MISMATCH_MESSAGE,
     );
 
-    failTurn = false;
     fireEvent.click(screen.getByTestId('btn-next-turn'));
     expect(screen.getByTestId('kpi-turn-value').textContent).toBe('Jan 2027');
     expect(webgl.setViewModel.mock.calls.at(-1)?.[0].turnNumber).toBe(1);
+    expect(screen.getByTestId('status-banner').textContent).toContain(
+      DATASET_VERSION_MISMATCH_MESSAGE,
+    );
   });
 
   it('uses btn-retry-viewport as StatusBanner default retryTestId and honors custom retryTestId', () => {
@@ -855,28 +814,9 @@ describe('App persistence lifecycle and banner precedence checks', () => {
 describe('App adversarial turn and viewport resilience checks', () => {
   it('preserves turn number and last valid snapshot when Next Turn returns ok: false, and clears on recovery', async () => {
     const webgl = createStubView('webgl');
-    let failNext = false;
-    const resolver = vi.fn<(input: DemandEngineInput) => DemandEngineResult>((input) => {
-      if (failNext) {
-        return { ok: false, message: 'synthetic failure' };
-      }
-      return resolveDemandTurn(input);
-    });
-
-    const initialWorld = resolveEffectiveWorld(
-      DISK_DATASET.worldSeed,
-      DISK_DATASET.scenarioSeed,
-      EMPTY_WORLD_DELTA,
-      0,
-    );
-    const initialResult = resolveDemandTurn(initialWorld.demandInput);
-    expect(initialResult.ok).toBe(true);
-    if (!initialResult.ok) {
-      return;
-    }
-    const initialPax = initialResult.snapshot.flightCabins
-      .filter((entry) => entry.airlineId === initialWorld.playerAirlineId)
-      .reduce((sum, entry) => sum + entry.passengersBoarded, 0);
+    const resolver = vi
+      .fn(resolveSimulationTurn)
+      .mockReturnValueOnce({ ok: false, message: 'synthetic failure' });
 
     render(() => (
       <App
@@ -898,27 +838,28 @@ describe('App adversarial turn and viewport resilience checks', () => {
     await waitFor(() => {
       expect(screen.getByTestId('render-engine-kind').textContent).toBe('webgl');
     });
+    const initialView = webgl.setViewModel.mock.calls.at(-1)?.[0];
+    expect(initialView?.playerBoardedTotal).toBeGreaterThan(0);
 
-    failNext = true;
     fireEvent.click(screen.getByTestId('btn-next-turn'));
 
     expect(screen.getByTestId('status-banner').textContent).toContain(TURN_ERROR_MESSAGE);
     expect(screen.getByTestId('kpi-turn').textContent).toContain('Dec 2026');
-    expect(screen.getByTestId('kpi-pax').textContent).toContain(formatInteger(initialPax));
+    expect(screen.getByTestId('kpi-pax-value').textContent).toBe('—');
+    expect(webgl.setViewModel.mock.calls.at(-1)?.[0]).toBe(initialView);
 
-    failNext = false;
     fireEvent.click(screen.getByTestId('btn-next-turn'));
     expect(screen.queryByTestId('status-banner')).toBeNull();
     expect(screen.getByTestId('kpi-turn').textContent).toContain('Jan 2027');
   });
 
-  it('handles initial turn ok: false gracefully without crashing', async () => {
+  it('handles bootstrap demand failure gracefully without crashing', async () => {
     const webgl = createStubView('webgl');
     render(() => (
       <App
         storage={createMemoryStorage()}
         loadDataset={createResolvedDiskLoader()}
-        turnResolver={() => ({ ok: false, message: 'boot failure' })}
+        demandResolver={() => ({ ok: false, message: 'boot failure' })}
         loadWebGLGlobe={() =>
           Promise.resolve({
             mountWebGLGlobe: () => ({
@@ -935,7 +876,7 @@ describe('App adversarial turn and viewport resilience checks', () => {
       expect(screen.getByTestId('status-banner').textContent).toContain(TURN_ERROR_MESSAGE);
     });
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('AirlineManager');
-    expect(screen.getByTestId('kpi-pax').textContent).toContain('0');
+    expect(screen.getByTestId('kpi-pax-value').textContent).toBe('—');
   });
 
   it('falls back cleanly to Canvas2D when mountWebGLGlobe returns webgl-unavailable', async () => {
