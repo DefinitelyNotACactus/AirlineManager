@@ -58,6 +58,24 @@ export interface CreateRouteInput {
   readonly groundQuality?: number;
 }
 
+export interface RouteEligibilityInput {
+  readonly airframeId: string;
+  readonly originAirportId: string;
+  readonly destinationAirportId: string;
+  readonly directionMode: RouteDirectionMode;
+  readonly stagedHomeBaseAirportId?: string;
+}
+
+export type RouteEligibilityResult =
+  | {
+      readonly ok: true;
+      readonly stagedState: SimulationState;
+    }
+  | {
+      readonly ok: false;
+      readonly message: string;
+    };
+
 export interface UpdateRoutePatch {
   readonly frequencyPerTurn?: number;
   readonly fares?: Readonly<Partial<Record<CabinClass, number>>>;

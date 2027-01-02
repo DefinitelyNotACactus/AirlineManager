@@ -1,6 +1,6 @@
 import { compareUtf16 } from '@/engine/demand/config';
 import { buildDefaultCabinTemplate, calculateCabinLayout } from '@/engine/fleet/cabin';
-import { AIRFRAME_ID_PAD_LENGTH, TEMPLATE_ID_MAX_LENGTH } from '@/engine/fleet/config';
+import { formatAirframeId, TEMPLATE_ID_MAX_LENGTH } from '@/engine/fleet/config';
 import type {
   AircraftModelSeed,
   AirframeInstance,
@@ -257,7 +257,7 @@ export function placeAircraftOrder(
     [model.id]: { queuedUnits: queuedUnits + 1 },
   };
 
-  const airframeId = `af-${String(fleet.nextAirframeSeq).padStart(AIRFRAME_ID_PAD_LENGTH, '0')}`;
+  const airframeId = formatAirframeId(fleet.nextAirframeSeq);
   const airframe: AirframeInstance = {
     airframeId,
     modelId: model.id,

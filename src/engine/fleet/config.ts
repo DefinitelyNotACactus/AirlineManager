@@ -50,6 +50,10 @@ export const TEMPLATE_ID_MAX_LENGTH = 64;
 
 export const AIRFRAME_ID_PAD_LENGTH = 6;
 
+export function formatAirframeId(seq: number): string {
+  return `af-${String(seq).padStart(AIRFRAME_ID_PAD_LENGTH, '0')}`;
+}
+
 export const DEFAULT_FUEL_PRICE_PER_KG = 0.85;
 
 export const SCRAP_FLOOR_RATIO = 0.08;

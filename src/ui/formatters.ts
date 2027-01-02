@@ -6,6 +6,10 @@ const INTEGER_FORMATTER = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 0,
 });
 
+const DECIMAL_FORMATTER = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 2,
+});
+
 const CURRENCY_FORMATTER = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: 'USD',
@@ -14,6 +18,14 @@ const CURRENCY_FORMATTER = new Intl.NumberFormat('en-US', {
 
 export function formatInteger(value: number): string {
   return INTEGER_FORMATTER.format(Math.round(value));
+}
+
+export function formatDecimal(value: number): string {
+  return DECIMAL_FORMATTER.format(value);
+}
+
+export function formatBlockTime(minutes: number): string {
+  return `${formatInteger(Math.floor(minutes / 60))} h ${formatInteger(minutes % 60)} min`;
 }
 
 export function formatCurrency(value: number): string {

@@ -11,9 +11,11 @@ import {
   deleteRoute,
   formatRouteRemovalPreviewMessage,
   pauseRoute,
+  preflightRouteEligibility,
   rebaseAirframe,
   resumeRoute,
   updateRoute,
+  weeklyFrequencyToPerTurn,
 } from '@/engine';
 import type {
   AircraftModelSeed,
@@ -739,6 +741,243 @@ describe('createRoute', () => {
   });
 });
 
+describe('route eligibility preflight', () => {
+  it('reports unavailable aircraft and model data before route checks', () => {
+    const world = makeWorld();
+    const state = makeState([makeAirframe({ modelId: 'unknown-model' })]);
+
+    expect(
+      preflightRouteEligibility(state, world, {
+        airframeId: 'af-missing',
+        originAirportId: 'GRU',
+        destinationAirportId: 'REC',
+        directionMode: 'round_trip',
+      }),
+    ).toEqual({
+      ok: false,
+      message: 'Airframe af-missing is not available for route assignment.',
+    });
+    expect(
+      preflightRouteEligibility(state, world, {
+        airframeId: 'af-000001',
+        originAirportId: 'GRU',
+        destinationAirportId: 'REC',
+        directionMode: 'round_trip',
+      }),
+    ).toEqual({
+      ok: false,
+      message: 'Aircraft model for af-000001 is unavailable.',
+    });
+  });
+
+  it('converts only positive safe whole weekly counts into safe per-turn frequencies', () => {
+    expect(weeklyFrequencyToPerTurn(1)).toBe(4);
+    expect(weeklyFrequencyToPerTurn(4)).toBe(16);
+    expect(weeklyFrequencyToPerTurn(0)).toBeNull();
+    expect(weeklyFrequencyToPerTurn(-1)).toBeNull();
+    expect(weeklyFrequencyToPerTurn(1.5)).toBeNull();
+    expect(weeklyFrequencyToPerTurn(Number.MAX_SAFE_INTEGER)).toBeNull();
+    expect(weeklyFrequencyToPerTurn(Number.NaN)).toBeNull();
+  });
+
+  it('preflights with an endpoint base and keeps the staged base for the eventual route command', () => {
+    const world = makeWorld();
+    const state = makeState([makeAirframe({ homeBaseAirportId: null })]);
+    const preflight = preflightRouteEligibility(state, world, {
+      airframeId: 'af-000001',
+      originAirportId: 'GRU',
+      destinationAirportId: 'REC',
+      directionMode: 'round_trip',
+      stagedHomeBaseAirportId: 'GRU',
+    });
+
+    expect(preflight.ok).toBe(true);
+    if (!preflight.ok) {
+      return;
+    }
+    expect(state.fleet.airframes[0]?.homeBaseAirportId).toBeNull();
+    expect(preflight.stagedState.fleet.airframes[0]?.homeBaseAirportId).toBe('GRU');
+    const frequencyPerTurn = weeklyFrequencyToPerTurn(4);
+    expect(frequencyPerTurn).toBe(16);
+    if (frequencyPerTurn === null) {
+      return;
+    }
+    const created = createRoute(preflight.stagedState, world, {
+      airframeId: 'af-000001',
+      airlineId: 'al-1',
+      originAirportId: 'GRU',
+      destinationAirportId: 'REC',
+      directionMode: 'round_trip',
+      serviceMode: 'both',
+      frequencyPerTurn,
+      fares: { economy: 1 },
+      cargoRatePerTon: 1,
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) {
+      return;
+    }
+    expect(created.route.frequencyPerTurn).toBe(16);
+    expect(created.state.fleet.airframes[0]?.homeBaseAirportId).toBe('GRU');
+  });
+
+  it('rejects a non-endpoint staged base and forwards base validation failures', () => {
+    const world = makeWorld();
+    const state = makeState([makeAirframe({ homeBaseAirportId: null })]);
+    const invalidEndpoint = preflightRouteEligibility(state, world, {
+      airframeId: 'af-000001',
+      originAirportId: 'GRU',
+      destinationAirportId: 'REC',
+      directionMode: 'round_trip',
+      stagedHomeBaseAirportId: 'GIG',
+    });
+    expect(invalidEndpoint).toEqual({
+      ok: false,
+      message: 'Choose one of the route airports as the staged home base.',
+    });
+
+    const invalidBase = preflightRouteEligibility(state, world, {
+      airframeId: 'af-000001',
+      originAirportId: 'GRU',
+      destinationAirportId: 'PEK',
+      directionMode: 'round_trip',
+      stagedHomeBaseAirportId: 'PEK',
+    });
+    expect(invalidBase).toEqual({
+      ok: false,
+      message: 'Airbus A320neo lacks regulatory certification for CAAC airspace (PEK).',
+    });
+  });
+
+  it('requires an explicit stage for an unbased airframe and rejects protected model keys', () => {
+    const world = makeWorld();
+    const unbasedState = makeState([makeAirframe({ homeBaseAirportId: null })]);
+    expect(
+      preflightRouteEligibility(unbasedState, world, {
+        airframeId: 'af-000001',
+        originAirportId: 'GRU',
+        destinationAirportId: 'REC',
+        directionMode: 'round_trip',
+      }),
+    ).toEqual({
+      ok: false,
+      message: 'Assign a home base airport to this aircraft before opening a route.',
+    });
+
+    const protectedModelState = makeState([makeAirframe({ modelId: '__proto__' })]);
+    expect(
+      preflightRouteEligibility(protectedModelState, world, {
+        airframeId: 'af-000001',
+        originAirportId: 'GRU',
+        destinationAirportId: 'REC',
+        directionMode: 'round_trip',
+      }),
+    ).toEqual({
+      ok: false,
+      message: 'Aircraft model for af-000001 is unavailable.',
+    });
+  });
+
+  it('uses passenger, combi, and freighter route modes when checking cabin compatibility', () => {
+    const passengerWorld = makeWorld();
+    const combiWorld = makeWorld({
+      modelsById: {
+        a320neo: { ...A320NEO, role: 'combi' },
+        b767f: B767F,
+      },
+    });
+    const passenger = preflightRouteEligibility(makeState(), passengerWorld, {
+      airframeId: 'af-000001',
+      originAirportId: 'GRU',
+      destinationAirportId: 'REC',
+      directionMode: 'round_trip',
+    });
+    const combi = preflightRouteEligibility(makeState(), combiWorld, {
+      airframeId: 'af-000001',
+      originAirportId: 'GRU',
+      destinationAirportId: 'REC',
+      directionMode: 'round_trip',
+    });
+    const freighterState = makeState([makeAirframe({ modelId: 'b767f', cabinTemplateId: null })]);
+    const freighter = preflightRouteEligibility(freighterState, combiWorld, {
+      airframeId: 'af-000001',
+      originAirportId: 'GRU',
+      destinationAirportId: 'REC',
+      directionMode: 'round_trip',
+    });
+
+    expect(passenger.ok).toBe(true);
+    expect(combi.ok).toBe(true);
+    expect(freighter.ok).toBe(true);
+  });
+
+  it('matches createRoute failures for range, runway, authority, cabin, and connectivity checks', () => {
+    const world = makeWorld();
+    const cases = [
+      { state: makeState(), originAirportId: 'GRU', destinationAirportId: 'JFK' },
+      { state: makeState(), originAirportId: 'GRU', destinationAirportId: 'SHT' },
+      { state: makeState(), originAirportId: 'SHT', destinationAirportId: 'GRU' },
+      { state: makeState(), originAirportId: 'GRU', destinationAirportId: 'PEK' },
+      {
+        state: makeState([makeAirframe({ cabinTemplateId: null })]),
+        originAirportId: 'GRU',
+        destinationAirportId: 'REC',
+      },
+      { state: makeState(), originAirportId: 'REC', destinationAirportId: 'SSA' },
+    ] as const;
+
+    for (const candidate of cases) {
+      const routeInput = {
+        airframeId: 'af-000001',
+        airlineId: 'al-1',
+        originAirportId: candidate.originAirportId,
+        destinationAirportId: candidate.destinationAirportId,
+        directionMode: 'round_trip' as const,
+        serviceMode: 'both' as const,
+        frequencyPerTurn: 4,
+        fares: { economy: 1 },
+        cargoRatePerTon: 1,
+      };
+      const commandResult = createRoute(candidate.state, world, routeInput);
+      const preflight = preflightRouteEligibility(candidate.state, world, {
+        airframeId: routeInput.airframeId,
+        originAirportId: routeInput.originAirportId,
+        destinationAirportId: routeInput.destinationAirportId,
+        directionMode: routeInput.directionMode,
+      });
+      expect(commandResult.ok).toBe(false);
+      expect(preflight).toEqual(
+        commandResult.ok ? { ok: true, stagedState: candidate.state } : commandResult,
+      );
+    }
+  });
+
+  it('matches createRoute capacity rejection when existing assignments exhaust utilization', () => {
+    const world = makeWorld();
+    const state = makeState([makeAirframe()], [makeRoute({ frequencyPerTurn: 10_000 })]);
+    const commandResult = createRoute(state, world, {
+      airframeId: 'af-000001',
+      airlineId: 'al-1',
+      originAirportId: 'GRU',
+      destinationAirportId: 'REC',
+      directionMode: 'round_trip',
+      serviceMode: 'both',
+      frequencyPerTurn: 4,
+      fares: { economy: 1 },
+      cargoRatePerTon: 1,
+    });
+    const preflight = preflightRouteEligibility(state, world, {
+      airframeId: 'af-000001',
+      originAirportId: 'GRU',
+      destinationAirportId: 'REC',
+      directionMode: 'round_trip',
+    });
+
+    expect(commandResult.ok).toBe(false);
+    expect(preflight).toEqual(commandResult);
+  });
+});
+
 describe('updateRoute', () => {
   it('fails calmly when routeId does not exist', () => {
     const res = updateRoute(makeState(), makeWorld(), 'rt-missing', { frequencyPerTurn: 12 });
@@ -1344,6 +1583,34 @@ describe('deleteRoute', () => {
 });
 
 describe('rebaseAirframe', () => {
+  it('can stage an unbased aircraft move with route creation without mutating the source state', () => {
+    const world = makeWorld();
+    const sourceState = makeState([makeAirframe({ homeBaseAirportId: null })]);
+    const stagedRebase = rebaseAirframe(sourceState, world, 'af-000001', 'GRU');
+
+    expect(stagedRebase.ok).toBe(true);
+    if (!stagedRebase.ok) {
+      return;
+    }
+    expect(sourceState.fleet.airframes[0]?.homeBaseAirportId).toBeNull();
+    expect(stagedRebase.state.fleet.airframes[0]?.homeBaseAirportId).toBe('GRU');
+
+    const stagedRoute = createRoute(stagedRebase.state, world, {
+      airframeId: 'af-000001',
+      airlineId: 'al-1',
+      originAirportId: 'GRU',
+      destinationAirportId: 'REC',
+      directionMode: 'round_trip',
+      serviceMode: 'passenger',
+      frequencyPerTurn: 1,
+      fares: { economy: 100 },
+    });
+
+    expect(stagedRoute.ok).toBe(true);
+    expect(sourceState.fleet.airframes[0]?.homeBaseAirportId).toBeNull();
+    expect(sourceState.fleet.routeAssignments).toEqual([]);
+  });
+
   it('rejects missing, retired, and unknown-model airframes while allowing on_order, active, and stored', () => {
     const world = makeWorld();
 

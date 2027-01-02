@@ -205,7 +205,7 @@ function createBaseScenarioSeed(): ScenarioSeed {
 
 describe('engine/world/types', () => {
   it('exposes shared constants and patterns', () => {
-    expect(DEFAULT_DATASET_VERSION).toBe('world-prototype-2026.12.1');
+    expect(DEFAULT_DATASET_VERSION).toBe('world-prototype-2026.12.2');
     expect(DEFAULT_SCENARIO_ID).toBe('default');
     expect(ENTITY_ID_PATTERN.test('nyc_metro-1')).toBe(true);
     expect(ENTITY_ID_PATTERN.test('bad id')).toBe(false);

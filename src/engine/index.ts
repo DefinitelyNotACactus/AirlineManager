@@ -149,6 +149,7 @@ export {
 } from '@/engine/fleet/economics';
 export { advanceFleetTurn, computeBlockMinutes } from '@/engine/fleet/lifecycle';
 export { placeAircraftOrder } from '@/engine/fleet/orders';
+export { grantStarterAircraft } from '@/engine/fleet/starter';
 export { projectFleetToFlightEdges } from '@/engine/fleet/projectEdges';
 export {
   isCertifiedForAuthority,
@@ -218,6 +219,11 @@ export type {
 } from '@/engine/cargo/types';
 export { resolveTurnCashflow } from '@/engine/routes/cashflow';
 export {
+  estimateRoute,
+  type RouteEstimate,
+  type RouteEstimateRange,
+} from '@/engine/routes/estimate';
+export {
   DEFAULT_ROUTE_GROUND_QUALITY,
   EMPTY_ONBOARD_SERVICE_PROFILE,
   MAX_AIRFRAME_UTILIZATION_MINUTES,
@@ -229,6 +235,7 @@ export {
   SERVICE_ITEM_HAUL_WEIGHT,
   SERVICE_QUALITY_WEIGHT_BY_HAUL,
   UNIT_COST_BY_SERVICE_ITEM,
+  WEEKS_PER_TURN,
 } from '@/engine/routes/config';
 export {
   createRoute,
@@ -254,6 +261,7 @@ export {
   computePerPassengerServiceCost,
   normalizeOnboardServiceProfile,
 } from '@/engine/routes/service';
+export { preflightRouteEligibility, resolveServiceMode } from '@/engine/routes/eligibility';
 export type {
   AirlineFinancialSummary,
   AirframeRebaseCheck,
@@ -266,6 +274,8 @@ export type {
   RebaseAirframeOptions,
   RebaseAirframeResult,
   RouteCommandResult,
+  RouteEligibilityInput,
+  RouteEligibilityResult,
   RouteFinancialRecord,
   RoutePausePreview,
   RouteRemovalPreview,
@@ -275,7 +285,21 @@ export type {
   UpdateRoutePatch,
 } from '@/engine/routes/types';
 export {
+  deriveAssignmentRows,
+  type RouteAssignmentEndpoint,
+  type RouteAssignmentHistory,
+  type RouteAssignmentMetrics,
+  type RouteAssignmentRow,
+} from '@/engine/routes/assignmentRows';
+export {
+  deriveAirportRouteStatistics,
+  type AirportRegionStatistics,
+  type AirportRouteStatistics,
+} from '@/engine/routes/airportStatistics';
+export {
   computeAirframeUtilization,
+  computeMaxWeeklyRouteFrequency,
   computeRouteBlockMinutes,
   getDirectionLegMultiplier,
+  weeklyFrequencyToPerTurn,
 } from '@/engine/routes/utilization';
